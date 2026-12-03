@@ -879,13 +879,13 @@ function changeQty(code,d){
  const x=cart.find(i=>i.code===code); if(!x)return;
  x.qty+=d; if(x.qty<=0)cart=cart.filter(i=>i.code!==code); render();
 }
-function clearCart(){cart=[];render()}
+function clearCart(){cart=[];document.getElementById('received').value='0';document.getElementById('fvSplitCash').value='0';document.getElementById('fvSplitCard').value='0';render()}
 function render(){
  document.getElementById('cart').innerHTML=cart.map(i=>`<tr><td><b>${i.code}</b><br><span class="small">${i.name}</span></td>
  <td class="qty"><button onclick="changeQty('${i.code}',-1)">−</button> ${i.qty} <button onclick="changeQty('${i.code}',1)">+</button></td>
  <td>${money(i.qty*i.price)}</td><td><button class="remove" onclick="changeQty('${i.code}',-999)">×</button></td></tr>`).join('');
  const sub=cart.reduce((s,i)=>s+i.qty*i.price,0), disc=Number(document.getElementById('discount').value||0), total=Math.max(sub-disc,0), rec=Number(document.getElementById('received').value||0);
- document.getElementById('subtotal').textContent=money(sub); document.getElementById('total').textContent=money(total); document.getElementById('change').textContent=money(Math.max(rec-total,0));
+ document.getElementById('subtotal').textContent=money(sub); document.getElementById('total').textContent=money(total); document.getElementById('change').textContent=money(document.getElementById('payment').value==='Cash'?Math.max(rec-total,0):0); if(window.fvSyncTender)window.fvSyncTender();
 }
 function completeSale(){
  if(!cart.length){alert('Please add items to the order.');return}
@@ -2419,7 +2419,7 @@ document.addEventListener('DOMContentLoaded',function(){
       const isCash = String(payment).trim().toLowerCase() === 'cash';
 
       if (isCash) {
-        if (received < total) {
+        if (!Number.isFinite(received) || received < total) {
           throw new Error('Amount received is less than the total.');
         }
       } else {
@@ -7951,17 +7951,28 @@ if(typeof oldShow==='function')window.showReport=function(type,btn){activeMode=n
 <!-- BUILD: PRODUCT_INPUT_PERFORMANCE_V102_20260925 -->
 
 <script>
-/* Split tender UI: only applies when Cash + Card is selected. */
+/* Central tender controls — all stores */
 (function(){
+ let previous;
  function update(){
-  const payment=document.getElementById('payment');const box=document.getElementById('fvSplitPaymentFields');const received=document.getElementById('received');if(!payment||!box)return;
-  const split=payment.value==='Cash + Card';box.style.display=split?'block':'none';
-  if(received){received.disabled=split; if(split)received.value='0';}
-  const status=document.getElementById('fvSplitPaymentStatus');if(status&&split){const total=Number((document.getElementById('total')?.textContent||'').replace(/[^0-9.-]/g,''))||0;const cash=Number(document.getElementById('fvSplitCash')?.value||0);const card=Number(document.getElementById('fvSplitCard')?.value||0);const diff=total-cash-card;status.textContent='Total R'+total.toFixed(2)+' | Remaining R'+diff.toFixed(2);status.style.color=Math.abs(diff)<0.005?'green':'#a33';}
+  const payment=document.getElementById('payment'), box=document.getElementById('fvSplitPaymentFields'), received=document.getElementById('received');
+  if(!payment||!box||!received)return;
+  const method=payment.value, split=method==='Cash + Card', cashOnly=method==='Cash';
+  const cash=document.getElementById('fvSplitCash'), card=document.getElementById('fvSplitCard');
+  const total=Number((document.getElementById('total')?.textContent||'').replace(/[^0-9.-]/g,''))||0;
+  if(previous!==undefined&&previous!==method){received.value='0';cash.value='0';card.value='0';}
+  previous=method;
+  box.style.display=split?'block':'none';
+  received.disabled=!cashOnly; received.readOnly=!cashOnly;
+  received.title=cashOnly?'Enter cash received':'Automatically set to sale total';
+  if(!cashOnly)received.value=total.toFixed(2);
+  document.getElementById('change').textContent='R'+(cashOnly?Math.max(Number(received.value||0)-total,0):0).toFixed(2);
+  const status=document.getElementById('fvSplitPaymentStatus');
+  if(status&&split){const diff=total-Number(cash.value||0)-Number(card.value||0);status.textContent='Total R'+total.toFixed(2)+' | Remaining R'+diff.toFixed(2);status.style.color=Math.abs(diff)<0.005?'green':'#a33';}
  }
- document.addEventListener('change',function(e){if(e.target?.id==='payment')update();});
- document.addEventListener('input',function(e){if(['fvSplitCash','fvSplitCard','discount'].includes(e.target?.id))update();});
- document.addEventListener('click',function(){setTimeout(update,0);},true);
+ window.fvSyncTender=update;
+ document.addEventListener('change',e=>{if(e.target?.id==='payment')update();});
+ document.addEventListener('input',e=>{if(['fvSplitCash','fvSplitCard','discount','received'].includes(e.target?.id))update();});
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',update);else update();
 })();
 </script>
