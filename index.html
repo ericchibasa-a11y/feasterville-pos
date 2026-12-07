@@ -34,6 +34,13 @@ input,select{padding:10px;border:1px solid #ccc;border-radius:7px;font-size:14px
 @media(max-width:900px){.app{grid-template-columns:1fr} .products{max-height:none}}
 @media print{body *{visibility:hidden} #receiptPrint,#receiptPrint *{visibility:visible} #receiptPrint{position:absolute;left:0;top:0;width:80mm}}
 
+/* Keep the sale and the current order visible together on a desktop till. */
+@media(min-width:901px){
+  #salesCataloguePanel{grid-column:1;grid-row:1;min-width:0}
+  #currentOrderPanel{grid-column:2;grid-row:1;align-self:start;position:sticky;top:116px;max-height:calc(100vh - 132px);overflow-y:auto;min-width:0}
+  #currentOrderPanel .order-table{font-size:14px}
+}
+
 .inventory-panel{margin-top:4px}.inventory-actions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
 .inv-table{width:100%;border-collapse:collapse;font-size:13px}.inv-table th,.inv-table td{padding:8px;border-bottom:1px solid #eee}
 .inv-table th{background:#111;color:#fff;text-align:left}.stock-input{width:90px;padding:7px}
@@ -167,7 +174,7 @@ body.print-report #reportContent { position:absolute; left:0; top:0; width:100%;
   </div>
 </div>
 <div class="app">
-<section class="panel">
+<section class="panel" id="salesCataloguePanel">
 <div class="order-head">
 <label>Date<br><input id="date" type="date"></label>
 <label>Cashier<br><input id="cashier" value="Cashier 1"></label>
@@ -186,7 +193,7 @@ body.print-report #reportContent { position:absolute; left:0; top:0; width:100%;
 <div class="products" id="products"></div>
 </section>
 
-<section class="panel">
+<section class="panel" id="currentOrderPanel">
 <h2 style="margin-top:0">Current Order <span class="small" id="orderNo"></span></h2>
 <table class="order-table">
 <thead><tr><th>Item</th><th>Qty</th><th>Total</th><th></th></tr></thead>
@@ -881,7 +888,7 @@ function changeQty(code,d){
 }
 function clearCart(){cart=[];document.getElementById('received').value='0';document.getElementById('fvSplitCash').value='0';document.getElementById('fvSplitCard').value='0';render()}
 function render(){
- document.getElementById('cart').innerHTML=cart.map(i=>`<tr><td><b>${i.code}</b><br><span class="small">${i.name}</span></td>
+ document.getElementById('cart').innerHTML=cart.map(i=>`<tr><td>${i.company==='noshville'?'<b>Noshville</b>':'<b>'+i.code+'</b>'}<br><span class="small">${i.name}</span></td>
  <td class="qty"><button onclick="changeQty('${i.code}',-1)">−</button> ${i.qty} <button onclick="changeQty('${i.code}',1)">+</button></td>
  <td>${money(i.qty*i.price)}</td><td><button class="remove" onclick="changeQty('${i.code}',-999)">×</button></td></tr>`).join('');
  const sub=cart.reduce((s,i)=>s+i.qty*i.price,0), disc=Number(document.getElementById('discount').value||0), total=Math.max(sub-disc,0), rec=Number(document.getElementById('received').value||0);
