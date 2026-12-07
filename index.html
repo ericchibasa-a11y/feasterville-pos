@@ -4863,6 +4863,13 @@ function isMrD(p){
 }
 function isUber(p){return String(p.code||'').toUpperCase().startsWith('UBER-') || /^UBER\s*EATS\s*-/.test(String(p.category||'').toUpperCase());}
 function isUberStore(){return ['NDAYENI','BIRCH_ACRES'].includes(String(document.getElementById('storeLocationSelect')?.value||'').toUpperCase());}
+function isBirchStore(){
+  const user=window.salesSessionUser||window.currentUser;
+  const store=user?.role==='manager'
+    ? (document.getElementById('storeLocationSelect')?.value||localStorage.getItem('feastervilleStoreCode')||'')
+    : (user?.store_code||localStorage.getItem('feastervilleStoreCode')||'');
+  return String(store).toUpperCase()==='BIRCH_ACRES';
+}
 function availableMenu(){
   const list=getProducts();
   if(currentMenu==='MRD' && !list.some(isMrD)) return 'STORE';
@@ -4894,6 +4901,7 @@ function ensureMenuBar(){
   bar.innerHTML=
     (hasMrD?'<button type="button" data-main-sales-menu="MRD" class="cat '+(currentMenu==='MRD'?'active':'')+'" style="font-weight:800">MR D MENU</button>':'')+
     (isUberStore()?'<button type="button" data-main-sales-menu="UBER" class="cat '+(currentMenu==='UBER'?'active':'')+'" style="font-weight:800">UBER EATS MENU</button>':'')+
+    (isBirchStore()?'<button type="button" id="fvNoshvilleMenu" data-noshville-menu="true" class="cat" style="font-weight:800">NOSHVILLE MENU</button>':'')+
     '<button type="button" data-main-sales-menu="STORE" class="cat '+(currentMenu==='STORE'?'active':'')+'" style="font-weight:800">STORE MENU</button>';
   return bar;
 }
