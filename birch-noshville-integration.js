@@ -23,14 +23,18 @@ function addNoshvilleVoucher(product){
  const face=Math.round(Number(value)*100);
  if(!Number.isSafeInteger(face)||face<1||face>99999999999)return alert('Enter a valid voucher amount greater than zero.');
  const fee=Math.round(face/10);
- const enteredReference=prompt('iKhokha transaction reference (optional). Leave the voucher PIN or electricity token off the POS.','');
- if(enteredReference===null)return;
- const machineReference=enteredReference.trim();
- if(machineReference&&!/^[a-zA-Z0-9 _./:-]{1,64}$/.test(machineReference))return alert('Enter a valid iKhokha transaction reference.');
- if(!confirm(product.name+' '+money(face/100)+' + service fee '+money(fee/100)+' = '+money((face+fee)/100)+'. Add to order?'))return;
+ let machineReference='';
+ while(true){
+  const entered=prompt('Enter the iKhokha receipt number for this voucher (required). Use the receipt number printed on the slip.',machineReference);
+  if(entered===null)return;
+  machineReference=entered.trim();
+  if(/^[a-zA-Z0-9 _./:-]{1,64}$/.test(machineReference)&&/[a-zA-Z0-9]/.test(machineReference))break;
+  alert('Enter a valid iKhokha receipt number before continuing.');
+ }
+ if(!confirm(product.name+' '+money(face/100)+' + service fee '+money(fee/100)+' = '+money((face+fee)/100)+'.\niKhokha receipt number: '+machineReference+'\nAdd to order?'))return;
  cart.push({code:'NV:'+product.id+':'+crypto.randomUUID(),name:product.name+' — '+money(face/100)+' + '+money(fee/100)+' service fee',
   category:'NOSHVILLE',price:(face+fee)/100,qty:1,company:'noshville',noshville_product_id:product.id,
-  voucher_cents:face,machine_reference:machineReference||null});
+  voucher_cents:face,machine_reference:machineReference});
  if(typeof render==='function')render();
 }
 async function closeBirchDay(){
@@ -66,7 +70,7 @@ function bindCheckout(){if(window.__birchCheckoutBound||typeof window.completeSa
  try{let id=window.__birchCheckoutId;if(!id)id=window.__birchCheckoutId=(crypto.randomUUID?crypto.randomUUID():Date.now().toString(16)+'-0000-4000-8000-000000000000');const result=await gateway({action:'checkout',checkout_id:id,order_type:$('orderType')?.value||'Take Away',discount,cash,card,feasterville_items:f.map(i=>({code:i.code,qty:Number(i.qty)})),noshville_items:n.map(i=>({product_id:i.noshville_product_id,qty:Number(i.qty),voucher_cents:i.voucher_cents,machine_reference:i.machine_reference}))});const sale={orderNo:(result.feasterville_sale?.[0]?.order_no||result.noshville_sale?.[0]?.order_no||''),date:new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Johannesburg'}),cashier:user().name||user().display_name||'',orderType:$('orderType')?.value||'Take Away',payment,total,received:cash+card,items:cart.flatMap(i=>{
   if(i.voucher_cents==null)return [{code:i.code,name:i.name,category:i.category,qty:i.qty,price:i.price}];
   const fee=Math.round(i.voucher_cents/10);
-  return [{code:i.code,name:i.name.split(' — ')[0],category:i.category,qty:1,price:i.voucher_cents/100},
+  return [{code:i.code,name:i.name.split(' — ')[0]+(i.machine_reference?' — iKhokha receipt '+i.machine_reference:''),category:i.category,qty:1,price:i.voucher_cents/100},
    {code:'IK-VOUCHER-FEE',name:'iKhokha voucher service fee (10%)',category:i.category,qty:1,price:fee/100}];
  })};localStorage.setItem('feastervilleLastReceipt',JSON.stringify(sale));try{if(typeof showReceipt==='function')showReceipt(sale)}catch(_){}cart=[];window.__birchCheckoutId=null;if($('discount'))$('discount').value=0;if($('received'))$('received').value=0;if(typeof render==='function')render();try{if(typeof pullSales==='function')await pullSales()}catch(_){}alert('Birch Acres shared-till sale completed. Feasterville and Noshville sales were allocated automatically.');}
  catch(e){console.error(e);alert('Sale was not completed: '+e.message+'\nYou may safely retry; the checkout reference prevents duplicates.');}
