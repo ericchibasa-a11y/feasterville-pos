@@ -1920,7 +1920,7 @@ document.addEventListener('DOMContentLoaded',function(){
   
 })();
 </script>
-<script src="birch-noshville-integration.js"></script>
+<script src="birch-noshville-integration.js?v=20261207-cashup"></script>
 
 
 <script>
@@ -7432,7 +7432,7 @@ window.loadICReceiptReviewV54=review;setTimeout(()=>{enforce();review();},700);s
 <div id="fvHistoricalCashupModalV59">
   <div id="fvHistoricalCashupCardV59">
     <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap">
-      <div><h2 style="margin:0">Historical Store Cash-Up</h2><div class="small">Manager view only — previous cash-ups cannot be edited here.</div></div>
+      <div><h2 style="margin:0">Historical Store Cash-Up</h2><div class="small">Noshville sales are shown separately from Feasterville sales totals.</div></div>
       <div class="fvHistNoPrintV59" style="display:flex;gap:8px"><button type="button" id="fvHistPrintV59" class="secondary">PRINT / SAVE PDF</button><button type="button" id="fvHistCloseV59" class="danger">CLOSE</button></div>
     </div>
     <div id="fvHistoricalCashupFiltersV59" class="fvHistNoPrintV59">
@@ -7446,8 +7446,8 @@ window.loadICReceiptReviewV54=review;setTimeout(()=>{enforce();review();},700);s
     <div id="fvHistoricalCashupSummaryV59"></div>
     <div style="overflow:auto;max-height:58vh">
       <table id="fvHistoricalCashupTableV59">
-        <thead><tr><th>Date</th><th>Store</th><th>Closed By</th><th>Sales</th><th>Cash</th><th>Card</th><th>Mr D</th><th>Uber Eats</th><th>Other</th><th>Opening Float</th><th>Expected Cash</th><th>Actual Cash</th><th>Variance</th><th>Sale Count</th><th>Status</th><th>Closed At</th><th>Notes</th></tr></thead>
-        <tbody id="fvHistoricalCashupBodyV59"><tr><td colspan="17">Select a period and click VIEW CASH-UPS.</td></tr></tbody>
+        <thead><tr><th>Date</th><th>Store</th><th>Closed By</th><th>Sales</th><th>Cash</th><th>Card</th><th>Mr D</th><th>Uber Eats</th><th>Noshville</th><th>Other</th><th>Opening Float</th><th>Expected Cash</th><th>Actual Cash</th><th>Variance</th><th>Sale Count</th><th>Status</th><th>Closed At</th><th>Notes</th></tr></thead>
+        <tbody id="fvHistoricalCashupBodyV59"><tr><td colspan="18">Select a period and click VIEW CASH-UPS.</td></tr></tbody>
       </table>
     </div>
   </div>
@@ -7487,8 +7487,25 @@ function summary(rows){
  const s=rows.reduce((a,r)=>{a.sales+=N(r.total_sales);a.cash+=N(r.cash_sales);a.expected+=N(r.expected_cash);a.actual+=N(r.actual_cash);a.variance+=N(r.variance??(N(r.actual_cash)-N(r.expected_cash)));a.count+=N(r.sale_count);return a},{sales:0,cash:0,expected:0,actual:0,variance:0,count:0});
  document.getElementById('fvHistoricalCashupSummaryV59').innerHTML='<div>Cash-Ups<b>'+rows.length+'</b></div><div>Sales<b>'+M(s.sales)+'</b></div><div>Cash Sales<b>'+M(s.cash)+'</b></div><div>Expected Cash<b>'+M(s.expected)+'</b></div><div>Actual Cash<b>'+M(s.actual)+'</b></div><div>Variance<b>'+M(s.variance)+'</b></div><div>Sale Count<b>'+s.count+'</b></div>';
 }
+function noshvilleCell(row, report){
+ if(row.store_code!=='BIRCH_ACRES')return '—';
+ if(!report)return 'Unavailable';
+ const day=report.days[row.cashup_date];
+ if(!day)return M(0);
+ let total=0;
+ const lines=[];
+ for(const [type,label] of [['shared','Shared till'],['standalone','Standalone POS']]){
+  const tender=day[type];
+  if(!tender)continue;
+  total+=tender.cash+tender.card+tender.other;
+  lines.push('<div class="small">'+label+' · Cash '+M(tender.cash/100)+' · Card '+M(tender.card/100)+(tender.other?' · Other '+M(tender.other/100):'')+'</div>');
+ }
+ return '<b>'+M(total/100)+'</b>'+lines.join('');
+}
+let historyRequest=0;
 async function load(){
  if(role()!=='manager'){status('Manager access required.',true);return}
+ const request=++historyRequest;
  const store=document.getElementById('fvHistStoreV59').value,from=document.getElementById('fvHistFromV59').value,to=document.getElementById('fvHistToV59').value;
  if(!from||!to)return status('Select From Date and To Date.',true);if(from>to)return status('From Date cannot be after To Date.',true);
  status('Loading historical cash-ups...');
@@ -7497,9 +7514,37 @@ async function load(){
   if(store!=='ALL')q+='&store_code=eq.'+encodeURIComponent(store);
   q+='&select=id,store_code,cashup_date,user_id,salesperson_name,opening_float,cash_sales,card_sales,mr_d_sales,uber_eats_sales,other_sales,total_sales,expected_cash,actual_cash,variance,sale_count,closed_at,notes,status&order=cashup_date.desc,closed_at.desc';
   const rows=await api(q),body=document.getElementById('fvHistoricalCashupBodyV59');
-  body.innerHTML=rows.map(r=>'<tr><td>'+E(r.cashup_date)+'</td><td>'+E(r.store_code==='SIVANA'?'Sivana':r.store_code==='BIRCH_ACRES'?'Birch Acres':'Ndayeni')+'</td><td>'+E(r.salesperson_name)+'</td><td><b>'+M(r.total_sales)+'</b></td><td>'+M(r.cash_sales)+'</td><td>'+M(r.card_sales)+'</td><td>'+M(r.mr_d_sales)+'</td><td>'+M(r.uber_eats_sales)+'</td><td>'+M(r.other_sales)+'</td><td>'+M(r.opening_float)+'</td><td>'+M(r.expected_cash)+'</td><td>'+M(r.actual_cash)+'</td><td>'+M(r.variance??(N(r.actual_cash)-N(r.expected_cash)))+'</td><td>'+N(r.sale_count)+'</td><td>'+E(r.status)+'</td><td>'+E(closedAt(r.closed_at))+'</td><td style="white-space:normal;min-width:180px">'+E(r.notes||'')+'</td></tr>').join('')||'<tr><td colspan="17">No cash-ups found for this period.</td></tr>';
-  summary(rows);status(rows.length+' historical cash-up record'+(rows.length===1?'':'s')+' loaded.');
- }catch(e){status('Could not load historical cash-ups: '+e.message,true)}
+  let report, noshvilleUnavailable=false;
+  if(store==='ALL'||store==='BIRCH_ACRES'){
+   try{
+    report=await window.fvBirchNoshvilleCashupReport(from,to);
+   }catch(e){
+    console.error('Noshville cash-up report:',e);
+    noshvilleUnavailable=true;
+   }
+  }
+  if(request!==historyRequest||role()!=='manager')return;
+  if(report){
+   const birchDates=new Set(rows.filter(r=>r.store_code==='BIRCH_ACRES').map(r=>r.cashup_date));
+   for(const close of report.cashups){
+    if(birchDates.has(close.cashup_date))continue;
+    rows.push({...close,store_code:'BIRCH_ACRES',salesperson_name:close.cashier_name,
+     cash_sales:close.feasterville_cash,card_sales:close.feasterville_card,
+     total_sales:N(close.feasterville_cash)+N(close.feasterville_card),status:'SHARED TILL CLOSED'});
+   }
+   rows.sort((a,b)=>b.cashup_date.localeCompare(a.cashup_date)||String(b.closed_at||'').localeCompare(String(a.closed_at||'')));
+  }
+  const shownNoshvilleDates=new Set();
+  body.innerHTML=rows.map(r=>{
+   let noshville='—';
+   if(r.store_code==='BIRCH_ACRES'&&!shownNoshvilleDates.has(r.cashup_date)){
+    shownNoshvilleDates.add(r.cashup_date);
+    noshville=noshvilleCell(r,report);
+   }
+   return '<tr><td>'+E(r.cashup_date)+'</td><td>'+E(r.store_code==='SIVANA'?'Sivana':r.store_code==='BIRCH_ACRES'?'Birch Acres':'Ndayeni')+'</td><td>'+E(r.salesperson_name)+'</td><td><b>'+M(r.total_sales)+'</b></td><td>'+M(r.cash_sales)+'</td><td>'+M(r.card_sales)+'</td><td>'+M(r.mr_d_sales)+'</td><td>'+M(r.uber_eats_sales)+'</td><td>'+noshville+'</td><td>'+M(r.other_sales)+'</td><td>'+M(r.opening_float)+'</td><td>'+M(r.expected_cash)+'</td><td>'+M(r.actual_cash)+'</td><td>'+M(r.variance??(N(r.actual_cash)-N(r.expected_cash)))+'</td><td>'+(r.sale_count==null?'—':N(r.sale_count))+'</td><td>'+E(r.status)+'</td><td>'+E(closedAt(r.closed_at))+'</td><td style="white-space:normal;min-width:180px">'+E(r.notes||'')+'</td></tr>';
+  }).join('')||'<tr><td colspan="18">No cash-ups found for this period.</td></tr>';
+  summary(rows);status(rows.length+' historical cash-up record'+(rows.length===1?'':'s')+' loaded.'+(noshvilleUnavailable?' Noshville figures could not be loaded.':''),noshvilleUnavailable);
+ }catch(e){if(request===historyRequest)status('Could not load historical cash-ups: '+e.message,true)}
 }
 function open(){if(role()!=='manager')return alert('Manager access required.');const m=document.getElementById('fvHistoricalCashupModalV59');m.style.display='flex';if(!document.getElementById('fvHistFromV59').value)setMonth();load()}
 function close(){document.getElementById('fvHistoricalCashupModalV59').style.display='none'}
