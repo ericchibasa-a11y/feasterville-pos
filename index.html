@@ -884,6 +884,7 @@ function add(code){
 window.__fvOriginalCartAdd=add;
 function changeQty(code,d){
  const x=cart.find(i=>i.code===code); if(!x)return;
+ if(x.voucher_cents!=null&&d>0){alert('Select the voucher again to enter another iKhokha amount.');return}
  x.qty+=d; if(x.qty<=0)cart=cart.filter(i=>i.code!==code); render();
 }
 function clearCart(){cart=[];document.getElementById('received').value='0';document.getElementById('fvSplitCash').value='0';document.getElementById('fvSplitCard').value='0';render()}
@@ -1920,7 +1921,7 @@ document.addEventListener('DOMContentLoaded',function(){
   
 })();
 </script>
-<script src="birch-noshville-integration.js?v=20261207-blind-cashup"></script>
+<script src="birch-noshville-integration.js?v=20261207-vouchers"></script>
 
 
 <script>
