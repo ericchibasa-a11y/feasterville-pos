@@ -10,6 +10,7 @@ const birch=()=>String(user().role||'')==='manager'?String(localStorage.getItem(
 const money=n=>'R'+Number(n||0).toFixed(2);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function gateway(body){const t=token();if(!t)throw Error('Please sign in again.');const r=await fetch(GATEWAY,{method:'POST',headers:{'Content-Type':'application/json','apikey':NKEY,'Authorization':'Bearer '+t},body:JSON.stringify(body)});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'Birch Acres integration is unavailable.');return d}
+window.fvBirchNoshvilleCashupReport = (from, to) => gateway({action:'cashup_report', from, to});
 let noshvilleProducts=[],showNoshville=false,noshvilleSearch='';
 async function loadNoshville(){if(!birch()||noshvilleProducts.length)return;const d=await gateway({action:'catalog'});noshvilleProducts=d.products||[];renderNoshville();}
 function syncNoshvilleSearch(){const s=$('salesProductSearch');if(!s)return;if(showNoshville){if(s.dataset.fvNoshvillePlaceholder===undefined)s.dataset.fvNoshvillePlaceholder=s.placeholder||'';s.placeholder='Search Noshville products...';if(s.value!==noshvilleSearch)s.value=noshvilleSearch;}else if(s.dataset.fvNoshvillePlaceholder!==undefined){s.placeholder=s.dataset.fvNoshvillePlaceholder;delete s.dataset.fvNoshvillePlaceholder;}}
