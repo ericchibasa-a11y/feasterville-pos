@@ -1921,7 +1921,7 @@ document.addEventListener('DOMContentLoaded',function(){
   
 })();
 </script>
-<script src="birch-noshville-integration.js?v=20261207-prepaid-fee-bands"></script>
+<script src="birch-noshville-integration.js?v=20261207-shared-close"></script>
 
 
 <script>
@@ -4264,6 +4264,11 @@ document.addEventListener('DOMContentLoaded',function(){
  function payBucket(p){p=String(p||'').toLowerCase().replace(/[^a-z0-9]/g,'');if(p==='cash')return'cash';if(p==='card')return'card';if(p==='mrd')return'mrd';if(p==='ubereats')return'uber';return'other'}
  async function calc(){
    const me=u();if(!me)throw Error('Please sign in.');
+   if(store()==='BIRCH_ACRES'){
+     if(me.role==='salesperson')return {};
+     await liveToken();
+     return (await window.fvBirchSharedCashup({action:'cashup_preview',cashup_date:day()})).totals;
+   }
    let rows=[];
    if(me.role==='manager'){
      rows=await api('pos_sales?store_code=eq.'+encodeURIComponent(store())+'&sale_date=eq.'+day()+'&select=id,total,payment,cashier,cash_amount,card_amount');
@@ -4293,7 +4298,10 @@ document.addEventListener('DOMContentLoaded',function(){
      document.getElementById('fvCashupSummary').textContent='Blind cash-up: count and submit the physical cash. Expected cash, sales totals and variance are available to management only.';
      return;
    }
-   document.getElementById('fvCashupSummary').innerHTML='<table><tr><td>Number of sales</td><td>'+totals.count+'</td></tr><tr><td>Cash Sales</td><td>'+money(totals.cash)+'</td></tr><tr><td>Card Sales</td><td>'+money(totals.card)+'</td></tr><tr><td>Mr D</td><td>'+money(totals.mrd)+'</td></tr><tr><td>Uber Eats</td><td>'+money(totals.uber)+'</td></tr><tr><td><b>Total Expenses</b></td><td><b>'+money(expenseTotal())+'</b></td></tr><tr><td><b>Total Sales</b></td><td><b>'+money(totals.total)+'</b></td></tr></table>';
+   const birch=store()==='BIRCH_ACRES';
+   const nv=Number(totals.noshville_cash||0)+Number(totals.noshville_card||0)+Number(totals.noshville_other||0);
+   const nvRow=birch?'<tr><td>Noshville</td><td>'+money(nv)+' (cash '+money(totals.noshville_cash)+', card '+money(totals.noshville_card)+')</td></tr>':'';
+   document.getElementById('fvCashupSummary').innerHTML='<table><tr><td>Number of sales</td><td>'+totals.count+'</td></tr><tr><td>Cash Sales</td><td>'+money(totals.cash)+'</td></tr><tr><td>Card Sales</td><td>'+money(totals.card)+'</td></tr><tr><td>Mr D</td><td>'+money(totals.mrd)+'</td></tr><tr><td>Uber Eats</td><td>'+money(totals.uber)+'</td></tr>'+nvRow+'<tr><td><b>Total Expenses</b></td><td><b>'+money(expenseTotal())+'</b></td></tr><tr><td><b>Total Sales</b></td><td><b>'+money(totals.total+nv)+'</b></td></tr></table>';
  }
  function clearPendingExpense(){
    document.getElementById('fvCashExpenseType').value='';
@@ -4311,7 +4319,7 @@ document.addEventListener('DOMContentLoaded',function(){
    cashExpenses.push({type,amount,detail});
    clearPendingExpense();renderExpenseList();renderCashupSummary();variance();return true;
  }
- function variance(){if(!totals)return;if(String(u()?.role||'').toLowerCase()==='salesperson'){document.getElementById('fvCashupVariance').textContent='Cash count will be reviewed by the manager.';return;}let f=Number(document.getElementById('fvOpeningFloat').value||0),e=expenseTotal(),a=Number(document.getElementById('fvActualCash').value||0),expected=totals.cash+f-e,v=a-expected;document.getElementById('fvCashupVariance').textContent='Expected cash: '+money(expected)+' (after total expenses '+money(e)+') | Difference: '+money(v)}
+ function variance(){if(!totals)return;if(String(u()?.role||'').toLowerCase()==='salesperson'){document.getElementById('fvCashupVariance').textContent='Cash count will be reviewed by the manager.';return;}let f=Number(document.getElementById('fvOpeningFloat').value||0),e=expenseTotal(),a=Number(document.getElementById('fvActualCash').value||0),expected=totals.cash+Number(totals.noshville_cash||0)+f-e,v=a-expected;document.getElementById('fvCashupVariance').textContent='Expected cash: '+money(expected)+' (after total expenses '+money(e)+') | Difference: '+money(v)}
  window.openFvCashup=async function(){
    try{
     const me=u();if(!me||!['salesperson','manager'].includes(me.role)){alert('Cash-up is available to Salesperson and Manager accounts only.');return}
@@ -4323,10 +4331,13 @@ document.addEventListener('DOMContentLoaded',function(){
         document.getElementById('fvManagerCashupStore').addEventListener('change',()=>{localStorage.setItem('feastervilleStoreCode',document.getElementById('fvManagerCashupStore').value);window.openFvCashup();});
       }
     }
-    let ex=await existing();if(ex.length){alert((me.role==='manager'?'This store':'Your sales')+' for '+day()+' have already been closed.');return}
-    document.getElementById('fvCashupModal').style.display='flex';document.getElementById('fvCashupIdentity').textContent=(me.role==='manager'?'Manager — All store sales':(me.name||me.display_name||me.email))+' — '+(store()==='SIVANA'?'Sivana':'Ndayini')+' — '+day();
+    let ex=store()==='BIRCH_ACRES'&&me.role==='manager'?[]:await existing();if(ex.length){alert((me.role==='manager'?'This store':'Your sales')+' for '+day()+' have already been closed.');return}
+    document.getElementById('fvCashupModal').style.display='flex';document.getElementById('fvCashupIdentity').textContent=(me.role==='manager'?'Manager — All store sales':(me.name||me.display_name||me.email))+' — '+(store()==='BIRCH_ACRES'?'Birch Acres / Noshville':store()==='SIVANA'?'Sivana':'Ndayini')+' — '+day();
     cashExpenses=[];clearPendingExpense();renderExpenseList();document.getElementById('fvCashupNotes').value='';document.getElementById('fvActualCash').value='';
-    totals=await calc();renderCashupSummary();variance();
+    totals=null;
+    const requestedStore=store(), requestedDay=day(), result=await calc();
+    if(store()!==requestedStore||day()!==requestedDay)return;
+    totals=result;renderCashupSummary();variance();
    }catch(e){console.error(e);alert('Could not prepare cash-up: '+e.message)}
  }
  window.closeFvCashupModal=function(){document.getElementById('fvCashupModal').style.display='none';window.fvCashupTargetDate=null};
@@ -4336,13 +4347,22 @@ document.addEventListener('DOMContentLoaded',function(){
  document.getElementById('fvSubmitCashup').onclick=async function(){
    try{
     const me=u();if(!me||!totals)return;let actualRaw=document.getElementById('fvActualCash').value;if(actualRaw===''){alert('Enter the actual cash counted.');return}
-    let ex=await existing();if(ex.length){alert('This day is already closed.');return}
+    const birch=store()==='BIRCH_ACRES';
+    let ex=birch&&me.role==='manager'?[]:await existing();if(ex.length){alert('This day is already closed.');return}
     const pendingType=document.getElementById('fvCashExpenseType').value,pendingAmount=Number(document.getElementById('fvCashExpense').value||0);
     if(pendingType||pendingAmount>0){if(!addPendingExpense(true))return;}
     let f=Number(document.getElementById('fvOpeningFloat').value||0),e=expenseTotal(),cashupNotes=document.getElementById('fvCashupNotes').value.trim();
     let a=Number(actualRaw),expected=totals.cash+f-e;
     const expenseNote=cashExpenses.length?'Cash expenses: '+cashExpenses.map(x=>x.type+' — '+money(x.amount)+(x.detail?' ('+x.detail+')':'')).join(' | ')+' | Total Expenses — '+money(e):'';
     const revisitNote=window.fvCashupTargetDate?('Revisited unclosed cash-up for '+day()):'';let notes=[revisitNote,expenseNote,cashupNotes].filter(Boolean).join(' | ')||null;
+    if(birch){
+     await liveToken();
+     const result=await window.fvBirchSharedCashup({action:'cashup',cashup_date:day(),opening_float:f,actual_cash:a,cash_expenses:e,notes});
+     const closed=result.cashup;
+     cashExpenses=[];totals=null;clearPendingExpense();renderExpenseList();closeFvCashupModal();
+     alert(closed?'Shared till closed. Expected cash '+money(closed.expected_cash)+' | Actual cash '+money(closed.actual_cash)+' | Difference '+money(closed.variance):'Cash-up submitted successfully for management review.');
+     return;
+    }
     let payload={store_code:store(),cashup_date:day(),user_id:me.id,salesperson_name:me.role==='manager'?('Manager — '+(store()==='SIVANA'?'Sivana':'Ndayini')):(me.name||me.display_name||me.email||'Salesperson'),opening_float:f,cash_sales:totals.cash,card_sales:totals.card,mr_d_sales:totals.mrd,uber_eats_sales:totals.uber,other_sales:totals.other,total_sales:totals.total,expected_cash:expected,actual_cash:a,sale_count:totals.count,notes:notes,status:'CLOSED'};
     await api('pos_daily_cashups',{method:'POST',headers:{'Prefer':'return=minimal'},body:JSON.stringify(payload)});
     for(const x of cashExpenses){await api('pos_store_expenses',{method:'POST',headers:{'Prefer':'return=minimal'},body:JSON.stringify({store_code:store(),expense_date:day(),category:x.type,supplier:null,description:x.detail||('Cash paid from till — '+x.type),payment_method:'Cash',amount:x.amount,reference:'Cash-Up '+day()})});}
@@ -7491,7 +7511,7 @@ function summary(rows){
 function noshvilleCell(row, report){
  if(row.store_code!=='BIRCH_ACRES')return '—';
  if(!report)return 'Unavailable';
- const day=report.days[row.cashup_date];
+ const day=row.tender_breakdown?.noshville||report.days[row.cashup_date];
  if(!day)return M(0);
  let total=0;
  const lines=[];
@@ -7526,12 +7546,25 @@ async function load(){
   }
   if(request!==historyRequest||role()!=='manager')return;
   if(report){
-   const birchDates=new Set(rows.filter(r=>r.store_code==='BIRCH_ACRES').map(r=>r.cashup_date));
    for(const close of report.cashups){
-    if(birchDates.has(close.cashup_date))continue;
+    const f=close.tender_breakdown?.feasterville;
+    for(let i=rows.length-1;i>=0;i--){
+     if(rows[i].store_code==='BIRCH_ACRES'&&rows[i].cashup_date===close.cashup_date)rows.splice(i,1);
+    }
     rows.push({...close,store_code:'BIRCH_ACRES',salesperson_name:close.cashier_name,
      cash_sales:close.feasterville_cash,card_sales:close.feasterville_card,
-     total_sales:N(close.feasterville_cash)+N(close.feasterville_card),status:'SHARED TILL CLOSED'});
+     mr_d_sales:Number(f?.mrd||0)/100,uber_eats_sales:Number(f?.uber||0)/100,other_sales:Number(f?.other||0)/100,sale_count:f?.count,
+     total_sales:f?Number(f.total)/100:N(close.feasterville_cash)+N(close.feasterville_card),status:'SHARED TILL CLOSED'});
+   }
+   // The manager confirmed that the 7 December count included Noshville cash.
+   const legacyDate='2026-12-07';
+   const legacy=rows.find(r=>r.store_code==='BIRCH_ACRES'&&r.cashup_date===legacyDate&&r.status==='CLOSED');
+   if(legacy){
+    const nv=report.days[legacyDate];
+    const cash=(N(nv?.shared?.cash)+N(nv?.standalone?.cash))/100;
+    legacy.expected_cash=N(legacy.expected_cash)+cash;
+    legacy.variance=N(legacy.actual_cash)-N(legacy.expected_cash);
+    legacy.status='SHARED TILL REVIEW';
    }
    rows.sort((a,b)=>b.cashup_date.localeCompare(a.cashup_date)||String(b.closed_at||'').localeCompare(String(a.closed_at||'')));
   }
