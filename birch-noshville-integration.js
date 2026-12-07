@@ -46,23 +46,11 @@ function addNoshvilleVoucher(product){
   voucher_cents:face,machine_reference:machineReference,voucher_label:voucherLabel});
  if(typeof render==='function')render();
 }
-async function closeBirchDay(){
- const date=new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Johannesburg'});
- const opening=prompt('Birch Acres opening float for '+date+' (R):','0');
- if(opening===null)return;
- const actual=prompt('Count the single till now. Actual cash on hand (R):','');
- if(actual===null)return;
- if(!actual.trim())return alert('Enter the actual cash counted.');
- const notes=prompt('Cash-up notes (optional):','');
- try{
-  const result=await gateway({action:'cashup',cashup_date:date,opening_float:Number(opening),actual_cash:Number(actual),notes:notes||null});
-  if(String(user().role).toLowerCase()!=='manager'||!result.cashup){
-   alert('Cash-up submitted successfully for management review.');
-   return;
-  }
-  const c=result.cashup;
-  alert('Birch Acres combined cash-up closed.\nExpected cash: '+money(c.expected_cash)+'\nActual cash: '+money(c.actual_cash)+'\nVariance: '+money(c.variance)+'\n\nSales were allocated automatically: Feasterville cash '+money(c.feasterville_cash)+', Noshville cash '+money(c.noshville_cash)+'.');
- }catch(e){alert('Cash-up was not closed: '+e.message)}
+window.fvBirchSharedCashup = fields => gateway(fields);
+function closeBirchDay(){
+ const select=$('fvManagerCashupStore');
+ if(select)select.value='BIRCH_ACRES';
+ window.openFvCashup?.();
 }
 async function combinedProfit(){const to=new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Johannesburg'}),from=to.slice(0,8)+'01';try{const r=await gateway({action:'profitability',from,to}),f=r.feasterville,n=r.noshville,c=r.combined;alert('Birch Acres Combined Profitability\n'+from+' to '+to+'\n\nFeasterville: sales '+money(f.sales)+' | actual COGS '+money(f.cogs)+' | shared costs '+money(f.shared_expenses)+' | net '+money(f.net_profit)+(f.missing_cost_lines?'\nNeeds cost review: '+f.missing_cost_lines+' Feasterville line(s).':'')+'\n\nNoshville: sales '+money(n.sales)+' | actual COGS '+money(n.cogs)+' | shared costs '+money(n.shared_expenses)+' | net '+money(n.net_profit)+'\n\nCombined: sales '+money(c.sales)+' | COGS '+money(c.cogs)+' | shared costs counted once '+money(c.shared_expenses)+' | net '+money(c.net_profit));}catch(e){alert(e.message)}}
 async function addSharedExpense(){if(user().role!=='manager')return alert('Manager access is required.');const amount=prompt('Shared rent, salary or utility amount (R):','');if(amount===null)return;const category=(prompt('Category: RENT, SALARIES, UTILITIES or OTHER','RENT')||'').toUpperCase(),description=prompt('Description:','');if(description===null)return;const date=new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Johannesburg'});try{await gateway({action:'shared_expense',expense_date:date,category,description,amount:Number(amount),allocation_method:'SALES_RATIO'});alert('Shared expense saved once for Birch Acres. It will be allocated by sales ratio in the consolidated profitability report.');}catch(e){alert(e.message)}}
