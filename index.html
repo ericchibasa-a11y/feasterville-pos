@@ -888,7 +888,7 @@ function changeQty(code,d){
 }
 function clearCart(){cart=[];document.getElementById('received').value='0';document.getElementById('fvSplitCash').value='0';document.getElementById('fvSplitCard').value='0';render()}
 function render(){
- document.getElementById('cart').innerHTML=cart.map(i=>`<tr><td>${i.company==='noshville'?'<b>Noshville</b>':'<b>'+i.code+'</b>'}<br><span class="small">${i.name}</span></td>
+ document.getElementById('cart').innerHTML=cart.map(i=>`<tr><td><b>${i.company==='noshville'?'Noshville':'Feasterville'}</b><br><span class="small">${i.company==='noshville'?'':i.code+' — '}${i.name}</span></td>
  <td class="qty"><button onclick="changeQty('${i.code}',-1)">−</button> ${i.qty} <button onclick="changeQty('${i.code}',1)">+</button></td>
  <td>${money(i.qty*i.price)}</td><td><button class="remove" onclick="changeQty('${i.code}',-999)">×</button></td></tr>`).join('');
  const sub=cart.reduce((s,i)=>s+i.qty*i.price,0), disc=Number(document.getElementById('discount').value||0), total=Math.max(sub-disc,0), rec=Number(document.getElementById('received').value||0);
