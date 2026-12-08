@@ -114,3 +114,52 @@ async function printSales(){
 function install(){const prior=window.printCurrentReport;window.printSelectedSalesV45=printSales;window.printCurrentReport=function(){const text=document.getElementById('reportContent')?.textContent||'';return /sales report/i.test(text)?printSales():(typeof prior==='function'?prior.apply(this,arguments):printSales());};try{printSelectedSalesV45=printSales;printCurrentReport=window.printCurrentReport;}catch(_){}}
 setTimeout(install,0);
 })();
+
+/* FV_SALES_PDF_TRANSACTION_LINES_V112 */
+(function(){
+'use strict';
+const BASE='https://sflyjcgbxbcwspfuzone.supabase.co/rest/v1',KEY='sb_publishable_iASq-tni6KYrFK0R2S35zA_mpwt4MqM';
+const E=v=>String(v??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const M=v=>'R'+Number(v||0).toFixed(2);
+const today=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Johannesburg'});
+const token=()=>sessionStorage.getItem('feastervilleCloudAccessToken')||localStorage.getItem('feastervilleCloudAccessToken')||'';
+function dates(){const from=document.getElementById('fvSalesFromV45')?.value||document.getElementById('fvSalesFromV44')?.value||document.getElementById('fvFrom43')?.value||document.getElementById('date')?.value||today(),to=document.getElementById('fvSalesToV45')?.value||document.getElementById('fvSalesToV44')?.value||document.getElementById('fvTo43')?.value||from;return{from,to};}
+function store(){const u=window.currentUser||window.salesSessionUser||{};return String(u.role==='manager'?(localStorage.getItem('feastervilleStoreCode')||'NDAYENI'):(u.store_code||localStorage.getItem('feastervilleStoreCode')||'NDAYENI')).toUpperCase();}
+function doc(title,body){return '<!doctype html><html><head><meta charset="utf-8"><title>'+E(title)+'</title><style>@page{size:A4 landscape;margin:8mm}body{font:9px Arial;color:#111;margin:0}h1{font-size:18px;margin:0 0 8px}h2{font-size:13px;margin:16px 0 6px}p{margin:4px 0 8px}table{width:100%;border-collapse:collapse;margin-bottom:12px}th,td{border:1px solid #aaa;padding:4px;text-align:left;vertical-align:top}th{background:#eee}thead{display:table-header-group}tr{page-break-inside:avoid}.muted{color:#555}</style></head><body>'+body+'</body></html>';}
+async function printLines(){
+ const w=window.open('','_blank','width=1300,height=850');if(!w)return alert('Please allow pop-ups for this POS, then try again.');
+ w.document.open();w.document.write(doc('Daily Sales Report','<h1>Daily Sales Report</h1><p>Loading sales line details…</p>'));w.document.close();
+ const {from,to}=dates(),st=store();if(from>to){w.close();return alert('From Date cannot be after To Date.');}
+ try{
+  const q='pos_sales?store_code=eq.'+encodeURIComponent(st)+'&sale_date=gte.'+encodeURIComponent(from)+'&sale_date=lte.'+encodeURIComponent(to)+'&select=id,order_no,sale_date,sale_time,cashier,payment,total,pos_sale_items(code,name,qty,price)&order=sale_date.desc,sale_time.desc&limit=10000';
+  const r=await fetch(BASE+'/'+q,{headers:{apikey:KEY,Authorization:'Bearer '+token()}}),raw=await r.text();if(!r.ok)throw Error(raw||'Could not load sales.');
+  const sales=raw?JSON.parse(raw):[],pays={};let total=0;
+  sales.forEach(s=>{total+=Number(s.total||0);const p=s.payment||'Other';pays[p]=(pays[p]||0)+Number(s.total||0);});
+  const paymentRows=Object.keys(pays).length?Object.entries(pays).map(([p,v])=>'<tr><td>'+E(p)+'</td><td>'+M(v)+'</td></tr>').join(''):'<tr><td colspan="2">No payment records.</td></tr>';
+  const lines=[];
+  sales.forEach(s=>{
+   const items=s.pos_sale_items||[];
+   if(!items.length){lines.push('<tr><td>'+E(s.order_no||'—')+'</td><td>'+E(s.sale_date)+'</td><td>'+E(String(s.sale_time||'').slice(0,8))+'</td><td>'+E(s.cashier||'—')+'</td><td>'+E(s.payment||'—')+'</td><td>—</td><td>No items recorded</td><td>—</td><td>—</td><td>'+M(s.total)+'</td></tr>');return;}
+   items.forEach(i=>{const qty=Number(i.qty||0),price=Number(i.price||0);lines.push('<tr><td>'+E(s.order_no||'—')+'</td><td>'+E(s.sale_date)+'</td><td><b>'+E(String(s.sale_time||'').slice(0,8))+'</b></td><td>'+E(s.cashier||'—')+'</td><td>'+E(s.payment||'—')+'</td><td>'+E(i.code||'—')+'</td><td>'+E(i.name||'Product')+'</td><td>'+qty+'</td><td>'+M(price)+'</td><td>'+M(qty*price)+'</td></tr>');});
+  });
+  const label=from===to?from:from+' to '+to;
+  const body='<h1>Daily Sales Report</h1><p><b>Sales Report — '+E(st)+'</b></p><p><b>Period:</b> '+E(label)+'<br><b>Number of Sales:</b> '+sales.length+' &nbsp; <b>Total:</b> '+M(total)+'</p><h2>Payment Summary</h2><table><thead><tr><th>Payment</th><th>Amount</th></tr></thead><tbody>'+paymentRows+'</tbody></table><h2>Transaction Item Lines</h2><table><thead><tr><th>Order No.</th><th>Date</th><th>Time</th><th>Cashier</th><th>Payment</th><th>Item Code</th><th>Item Description</th><th>Qty</th><th>Unit Price</th><th>Line Total</th></tr></thead><tbody>'+(lines.join('')||'<tr><td colspan="10">No sales for this period.</td></tr>')+'</tbody></table>';
+  w.document.open();w.document.write(doc('Daily Sales Report',body));w.document.close();w.focus();setTimeout(()=>w.print(),500);
+ }catch(e){w.document.open();w.document.write(doc('Daily Sales Report','<h1>Daily Sales Report</h1><p class="muted">Could not load the report: '+E(e.message||e)+'</p>'));w.document.close();}
+}
+function install(){
+ const old=window.printCurrentReport;
+ window.fvPrintTransactionLinesV112=printLines;
+ window.printSelectedSalesV45=printLines;
+ window.printCurrentReport=function(){const text=document.getElementById('reportContent')?.textContent||'';return /sales report/i.test(text)?printLines():(typeof old==='function'?old.apply(this,arguments):printLines());};
+ try{printSelectedSalesV45=printLines;printCurrentReport=window.printCurrentReport;}catch(_){}
+}
+setTimeout(install,1500);
+document.addEventListener('click',function(e){
+ const b=e.target?.closest?.('button');if(!b)return;
+ const inReports=!!b.closest('#reportsPanel');
+ const isPrint=/print|save.*pdf/i.test(String(b.textContent||''));
+ const isSales=/sales report/i.test(document.getElementById('reportContent')?.textContent||'');
+ if(inReports&&isPrint&&isSales){e.preventDefault();e.stopImmediatePropagation();printLines();}
+},true);
+})();
