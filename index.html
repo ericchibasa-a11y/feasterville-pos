@@ -34,10 +34,10 @@ input,select{padding:10px;border:1px solid #ccc;border-radius:7px;font-size:14px
 @media(max-width:900px){.app{grid-template-columns:1fr} .products{max-height:none}}
 @media print{body *{visibility:hidden} #receiptPrint,#receiptPrint *{visibility:visible} #receiptPrint{position:absolute;left:0;top:0;width:80mm}}
 
-/* Keep the sale and the current order visible together on a desktop till. */
+/* Keep the sale and the current order side by side on a desktop till. */
 @media(min-width:901px){
   #salesCataloguePanel{grid-column:1;grid-row:1;min-width:0}
-  #currentOrderPanel{grid-column:2;grid-row:1;align-self:start;position:sticky;top:116px;max-height:calc(100vh - 132px);overflow-y:auto;min-width:0}
+  #currentOrderPanel{grid-column:2;grid-row:1;align-self:start;min-width:0}
   #currentOrderPanel .order-table{font-size:14px}
 }
 
