@@ -7046,7 +7046,7 @@ if(host){
 
 
 <script>
-/* V66 — NON-BLANK DAILY SALES PRINT */
+/* V67 — DAILY SALES PDF WITH PRODUCTS SOLD */
 (function(){
 'use strict';
 function E(s){return String(s??'').replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));}
@@ -7057,14 +7057,28 @@ window.printSelectedSalesV45=function(){
  const f=document.getElementById('fvSalesFromV45')?.value||rows[rows.length-1]?.sale_date||'';
  const t=document.getElementById('fvSalesToV45')?.value||f;
  const u=window.currentUser||{}, s=String(window.selectedStoreCode||u.store_code||localStorage.getItem('feastervilleStoreCode')||'NDAYENI').toUpperCase();
- const total=rows.reduce((a,r)=>a+Number(r.total||0),0), pays={};
- rows.forEach(r=>{let p=r.payment||r.payment_method||'Other';pays[p]=(pays[p]||0)+Number(r.total||0)});
+ const total=rows.reduce((a,r)=>a+Number(r.total||0),0), pays={}, products={};
+ rows.forEach(r=>{
+   const p=r.payment||r.payment_method||'Other';
+   pays[p]=(pays[p]||0)+Number(r.total||0);
+   (r.pos_sale_items||r.items||[]).forEach(i=>{
+     const code=String(i.code||i.name||'—');
+     const qty=Number(i.qty||0), value=qty*Number(i.price||0);
+     if(!products[code])products[code]={name:i.name||code,qty:0,value:0};
+     products[code].qty+=qty;
+     products[code].value+=value;
+   });
+ });
  const ph=Object.entries(pays).map(x=>'<tr><td>'+E(x[0])+'</td><td>'+M(x[1])+'</td></tr>').join('');
+ const productRows=Object.entries(products).sort((a,b)=>b[1].value-a[1].value||a[1].name.localeCompare(b[1].name));
+ const productHtml=productRows.length
+   ? productRows.map(([code,v])=>'<tr><td>'+E(code)+'</td><td>'+E(v.name)+'</td><td>'+E(v.qty)+'</td><td>'+M(v.value)+'</td></tr>').join('')
+   : '<tr><td colspan="4">No product details were loaded for these sales.</td></tr>';
  const rh=rows.map(r=>'<tr><td>'+E(r.sale_date||f)+'</td><td>'+E(String(r.sale_time||'').slice(0,8))+'</td><td>'+E(r.cashier||'—')+'</td><td>'+E(r.payment||r.payment_method||'—')+'</td><td>'+M(r.total)+'</td></tr>').join('');
- const body='<h1>Feasterville Food — Daily Sales Report</h1><p><b>Store:</b> '+E(s)+' &nbsp; <b>Period:</b> '+E(f)+(t!==f?' to '+E(t):'')+'</p><p><b>Number of Sales:</b> '+rows.length+' &nbsp;&nbsp; <b>Total Sales:</b> '+M(total)+'</p><h2>Payment Summary</h2><table><tr><th>Payment Method</th><th>Amount</th></tr>'+ph+'</table><h2>Sales Transactions</h2><table><tr><th>Date</th><th>Time</th><th>Cashier</th><th>Payment</th><th>Total</th></tr>'+rh+'</table>';
+ const body='<h1>Feasterville Food — Daily Sales Report</h1><p><b>Store:</b> '+E(s)+' &nbsp; <b>Period:</b> '+E(f)+(t!==f?' to '+E(t):'')+'</p><p><b>Number of Sales:</b> '+rows.length+' &nbsp;&nbsp; <b>Total Sales:</b> '+M(total)+'</p><h2>Payment Summary</h2><table><thead><tr><th>Payment Method</th><th>Amount</th></tr></thead><tbody>'+ph+'</tbody></table><h2>Products Sold</h2><table><thead><tr><th>Code</th><th>Product</th><th>Qty Sold</th><th>Sales Value</th></tr></thead><tbody>'+productHtml+'</tbody></table><h2>Sales Transactions</h2><table><thead><tr><th>Date</th><th>Time</th><th>Cashier</th><th>Payment</th><th>Total</th></tr></thead><tbody>'+rh+'</tbody></table>';
  const w=window.open('','_blank','width=1000,height=800');
  if(!w){alert('Please allow pop-ups for this POS, then try again.');return;}
- w.document.write('<!doctype html><html><head><title>Daily Sales Report</title><style>@page{size:A4;margin:12mm}body{font:11px Arial;color:#111}h1{font-size:20px}h2{font-size:14px;margin-top:18px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #bbb;padding:5px}th{background:#eee}tr{page-break-inside:avoid}</style></head><body>'+body+'</body></html>');
+ w.document.write('<!doctype html><html><head><title>Daily Sales Report</title><style>@page{size:A4;margin:12mm}body{font:11px Arial;color:#111}h1{font-size:20px}h2{font-size:14px;margin-top:18px}table{width:100%;border-collapse:collapse;margin-bottom:12px}th,td{border:1px solid #bbb;padding:5px;text-align:left}th{background:#eee}thead{display:table-header-group}tr{page-break-inside:avoid}</style></head><body>'+body+'</body></html>');
  w.document.close();w.focus();setTimeout(()=>w.print(),500);
 };
 })();
