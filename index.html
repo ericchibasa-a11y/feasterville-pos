@@ -8802,3 +8802,75 @@ window.fvAccountingV89={openAccounting,loadAccounting,refreshAll};
 
 <!-- BUILD: CONFIRMED_COUNT_VARIANCE_FIX_20261011 -->
 <script src="paystack-payments.js"></script>
+
+<script>
+/* V108 — AUTHORITATIVE SALES PDF WITH PRODUCTS */
+(function(){
+'use strict';
+const BASE='https://sflyjcgbxbcwspfuzone.supabase.co/rest/v1';
+const KEY='sb_publishable_iASq-tni6KYrFK0R2S35zA_mpwt4MqM';
+const priorPrintCurrent=window.printCurrentReport;
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const money=v=>'R'+Number(v||0).toFixed(2);
+const token=()=>sessionStorage.getItem('feastervilleCloudAccessToken')||localStorage.getItem('feastervilleCloudAccessToken')||'';
+const today=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Johannesburg'});
+function period(){
+ const from=document.getElementById('fvSalesFromV45')?.value||document.getElementById('fvSalesFromV44')?.value||document.getElementById('fvFrom43')?.value||document.getElementById('date')?.value||today();
+ const to=document.getElementById('fvSalesToV45')?.value||document.getElementById('fvSalesToV44')?.value||document.getElementById('fvTo43')?.value||from;
+ return {from,to};
+}
+function store(){
+ const u=window.currentUser||window.salesSessionUser||{};
+ return String(u.role==='manager'?(localStorage.getItem('feastervilleStoreCode')||'NDAYENI'):(u.store_code||localStorage.getItem('feastervilleStoreCode')||'NDAYENI')).toUpperCase();
+}
+function storeName(code){return code==='BIRCH_ACRES'?'Birch Acres':code==='SIVANA'?'Sivana':'Ndayini';}
+function page(title,body){
+ return '<!doctype html><html><head><meta charset="utf-8"><title>'+esc(title)+'</title><style>'+
+ '@page{size:A4 landscape;margin:10mm}body{font:10px Arial;color:#111;margin:0}h1{font-size:18px;margin:0 0 8px}h2{font-size:13px;margin:16px 0 6px}p{margin:4px 0 8px}table{width:100%;border-collapse:collapse;margin-bottom:12px}th,td{border:1px solid #aaa;padding:4px;text-align:left;vertical-align:top}th{background:#eee}thead{display:table-header-group}tr{page-break-inside:avoid}.cards{display:flex;gap:8px;margin:10px 0}.card{border:1px solid #aaa;padding:6px;min-width:120px}.muted{color:#555}@media print{body{font-size:9px}}</style></head><body>'+body+'</body></html>';
+}
+async function salesPdf(){
+ const w=window.open('','_blank','width=1100,height=800');
+ if(!w){alert('Please allow pop-ups for this POS, then try again.');return;}
+ w.document.open();w.document.write(page('Feasterville Daily Sales Report','<h1>Feasterville Daily Sales Report</h1><p>Loading complete sales and product details…</p>'));w.document.close();
+ const {from,to}=period(),code=store();
+ if(from>to){w.close();alert('From Date cannot be after To Date.');return;}
+ try{
+  const q='pos_sales?store_code=eq.'+encodeURIComponent(code)+'&sale_date=gte.'+encodeURIComponent(from)+'&sale_date=lte.'+encodeURIComponent(to)+'&select=id,order_no,sale_date,sale_time,cashier,payment,total,pos_sale_items(code,name,qty,price)&order=sale_date.desc,sale_time.desc&limit=10000';
+  const r=await fetch(BASE+'/'+q,{headers:{apikey:KEY,Authorization:'Bearer '+token()}});
+  const text=await r.text();if(!r.ok)throw Error(text||'Could not load sales.');
+  const rows=text?JSON.parse(text):[],payments={},products={};
+  let total=0,units=0;
+  rows.forEach(s=>{
+    total+=Number(s.total||0);
+    const p=s.payment||'Other';payments[p]=(payments[p]||0)+Number(s.total||0);
+    (s.pos_sale_items||[]).forEach(i=>{
+      const code=String(i.code||i.name||'—'),qty=Number(i.qty||0),value=qty*Number(i.price||0);
+      if(!products[code])products[code]={name:i.name||code,qty:0,value:0};
+      products[code].qty+=qty;products[code].value+=value;units+=qty;
+    });
+  });
+  const productRows=Object.entries(products).sort((a,b)=>b[1].value-a[1].value||a[1].name.localeCompare(b[1].name));
+  const productTable=productRows.length?productRows.map(([c,v])=>'<tr><td>'+esc(c)+'</td><td>'+esc(v.name)+'</td><td>'+v.qty+'</td><td>'+money(v.value)+'</td></tr>').join(''):'<tr><td colspan="4">No products sold in this period.</td></tr>';
+  const paymentTable=Object.keys(payments).length?Object.entries(payments).map(([p,v])=>'<tr><td>'+esc(p)+'</td><td>'+money(v)+'</td></tr>').join(''):'<tr><td colspan="2">No payment records.</td></tr>';
+  const transactionTable=rows.length?rows.map(s=>'<tr><td>'+esc(s.order_no)+'</td><td>'+esc(s.sale_date)+'</td><td>'+esc(String(s.sale_time||'').slice(0,8))+'</td><td>'+esc(s.cashier||'—')+'</td><td>'+esc(s.payment||'—')+'</td><td>'+money(s.total)+'</td></tr>').join(''):'<tr><td colspan="6">No sales for this period.</td></tr>';
+  const label=from===to?from:from+' to '+to;
+  const body='<h1>Feasterville Food — Daily Sales Report</h1><p><b>Store:</b> '+esc(storeName(code))+' &nbsp; <b>Period:</b> '+esc(label)+'</p>'+
+   '<div class="cards"><div class="card">Orders<br><b>'+rows.length+'</b></div><div class="card">Total Sales<br><b>'+money(total)+'</b></div><div class="card">Units Sold<br><b>'+units+'</b></div><div class="card">Average Order<br><b>'+money(rows.length?total/rows.length:0)+'</b></div></div>'+
+   '<h2>Payment Summary</h2><table><thead><tr><th>Payment Method</th><th>Amount</th></tr></thead><tbody>'+paymentTable+'</tbody></table>'+
+   '<h2>Products Sold</h2><table><thead><tr><th>Product Code</th><th>Product Name</th><th>Quantity Sold</th><th>Sales Value</th></tr></thead><tbody>'+productTable+'</tbody></table>'+
+   '<h2>Sales Transactions</h2><table><thead><tr><th>Order No.</th><th>Date</th><th>Time</th><th>Cashier</th><th>Payment</th><th>Total</th></tr></thead><tbody>'+transactionTable+'</tbody></table>';
+  w.document.open();w.document.write(page('Feasterville Daily Sales Report',body));w.document.close();w.focus();setTimeout(()=>w.print(),500);
+ }catch(e){
+  w.document.open();w.document.write(page('Feasterville Daily Sales Report','<h1>Feasterville Daily Sales Report</h1><p class="muted">Could not load the report: '+esc(e.message||e)+'</p>'));w.document.close();
+ }
+}
+window.printSelectedSalesV45=salesPdf;
+window.printCurrentReport=function(){
+ const text=document.getElementById('reportContent')?.textContent||'';
+ if(/sales report/i.test(text))return salesPdf();
+ return typeof priorPrintCurrent==='function'?priorPrintCurrent.apply(this,arguments):salesPdf();
+};
+try{printSelectedSalesV45=salesPdf;printCurrentReport=window.printCurrentReport;}catch(_){}
+})();
+</script>
+<!-- BUILD: V108_AUTHORITATIVE_SALES_PDF_WITH_PRODUCTS -->
