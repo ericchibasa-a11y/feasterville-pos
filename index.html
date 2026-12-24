@@ -4283,7 +4283,7 @@ document.addEventListener('DOMContentLoaded',function(){
  }
  // Cash-up is a store-day control. A completed cash-up must be recognised whether
  // the manager or the store salesperson completed it, avoiding duplicate cash-ups.
- async function existing(){const me=u();if(!me||!me.id)return[];if(me.role==='manager'){const rows=await api('pos_daily_cashups?store_code=eq.'+encodeURIComponent(store())+'&cashup_date=eq.'+day()+'&select=*');return (rows||[]).filter(r=>String(r.status||'').toUpperCase()==='CLOSED');}return (await api('rpc/fv_cashup_exists_own',{method:'POST',body:JSON.stringify({p_store_code:store(),p_cashup_date:day()})}))?[{status:'CLOSED'}]:[]}
+ async function existing(){const me=u();if(!me||!me.id)return[];if(store()==='BIRCH_ACRES'){await liveToken();const shared=await window.fvBirchSharedCashup({action:'cashup_status',from:day(),to:day()});if(!Array.isArray(shared.closed_dates))throw Error('Could not verify shared till cash-up');if(shared.closed_dates.includes(day()))return[{status:'CLOSED'}];}if(me.role==='manager'){const rows=await api('pos_daily_cashups?store_code=eq.'+encodeURIComponent(store())+'&cashup_date=eq.'+day()+'&select=*');return (rows||[]).filter(r=>String(r.status||'').toUpperCase()==='CLOSED');}return (await api('rpc/fv_cashup_exists_own',{method:'POST',body:JSON.stringify({p_store_code:store(),p_cashup_date:day()})}))?[{status:'CLOSED'}]:[]}
  function expenseTotal(){return cashExpenses.reduce((a,x)=>a+Number(x.amount||0),0)}
  function renderExpenseList(){
    const box=document.getElementById('fvCashExpenseList');if(!box)return;
@@ -7292,6 +7292,10 @@ async function load(){
   all('pos_stock_receipts?select=store_code,input_code,qty,unit_cost,receipt_date,supplier,reference&receipt_date=lte.'+to+sf+'&order=receipt_date.asc'),
   all('pos_daily_cashups?select=store_code,cashup_date,status&cashup_date=gte.'+from+'&cashup_date=lte.'+to+sf+'&order=cashup_date.asc')
  ]);
+ // A shared Birch Acres till closure is a single store-day control, not a second financial cash-up.
+ const shared=await window.fvBirchSharedCashup({action:'cashup_status',from,to});
+ if(!Array.isArray(shared.closed_dates))throw Error('Could not verify shared till cash-ups');
+ for(const date of shared.closed_dates)cashups.push({store_code:'BIRCH_ACRES',cashup_date:date,status:'CLOSED'});
  const {inputRows,missingReceiptCosts}=FeastervilleFinance.buildInputs(inputs,counts,receipts,from,to);
  const result=FeastervilleFinance.summarize(stores,sales,other,exp,inputRows),[n,v,b]=result.metrics,t=result.total;
  const measures=[['POS Sales','sales'],['Estimated Cost of Sales','cogs'],['Gross Profit / (Loss)','gross'],['Other Income','other'],['Operating Expenses','expenses'],['ESTIMATED NET PROFIT / (LOSS)','net']];
@@ -8368,6 +8372,12 @@ async function load(){
       ? apiPost('rpc/fv_own_closed_cashup_dates',{p_from:from,p_to:to,p_store_code:store})
       : apiAll(closePath)
   ]);
+  if(store==='ALL'||store==='BIRCH_ACRES'){
+    const shared=await window.fvBirchSharedCashup({action:'cashup_status',from,to});
+    if(!Array.isArray(shared.closed_dates))throw Error('Could not verify shared till cash-ups');
+    const seen=new Set(shared.closed_dates);
+    sales=(sales||[]).filter(x=>x.store_code!=='BIRCH_ACRES'||!seen.has(String(x.sale_date)));
+  }
   if(r==='salesperson')sales=(sales||[]).filter(isOwnSale);
   // For a manager, any CLOSED record closes that store/date. The earlier
   // manager-name check ignored valid salesperson cash-ups.
