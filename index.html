@@ -4232,6 +4232,7 @@ document.addEventListener('DOMContentLoaded',function(){
  const BASE='https://sflyjcgbxbcwspfuzone.supabase.co/rest/v1';
  const KEY='sb_publishable_iASq-tni6KYrFK0R2S35zA_mpwt4MqM';
  let totals=null;
+ let birchPreviousClosedAt=null;
  let cashExpenses=[];
  const money=n=>'R'+Number(n||0).toFixed(2);
  function u(){if(window.currentUser&&String(window.currentUser.role||'').toLowerCase()==='manager')return window.currentUser;return window.salesSessionUser||window.currentUser||null}
@@ -4283,7 +4284,7 @@ document.addEventListener('DOMContentLoaded',function(){
  }
  // Cash-up is a store-day control. A completed cash-up must be recognised whether
  // the manager or the store salesperson completed it, avoiding duplicate cash-ups.
- async function existing(){const me=u();if(!me||!me.id)return[];if(store()==='BIRCH_ACRES'){await liveToken();const shared=await window.fvBirchSharedCashup({action:'cashup_status',from:day(),to:day()});if(!Array.isArray(shared.closed_dates))throw Error('Could not verify shared till cash-up');if(shared.closed_dates.includes(day()))return[{status:'CLOSED'}];}if(me.role==='manager'){const rows=await api('pos_daily_cashups?store_code=eq.'+encodeURIComponent(store())+'&cashup_date=eq.'+day()+'&select=*');return (rows||[]).filter(r=>String(r.status||'').toUpperCase()==='CLOSED');}return (await api('rpc/fv_cashup_exists_own',{method:'POST',body:JSON.stringify({p_store_code:store(),p_cashup_date:day()})}))?[{status:'CLOSED'}]:[]}
+ async function existing(){const me=u();if(!me||!me.id)return[];if(store()==='BIRCH_ACRES'){await liveToken();const shared=await window.fvBirchSharedCashup({action:'cashup_status',from:day(),to:day()});if(!Array.isArray(shared.closed_dates))throw Error('Could not verify shared till cash-up');return shared.closed_dates.includes(day())?[{status:'CLOSED'}]:[];}if(me.role==='manager'){const rows=await api('pos_daily_cashups?store_code=eq.'+encodeURIComponent(store())+'&cashup_date=eq.'+day()+'&select=*');return (rows||[]).filter(r=>String(r.status||'').toUpperCase()==='CLOSED');}return (await api('rpc/fv_cashup_exists_own',{method:'POST',body:JSON.stringify({p_store_code:store(),p_cashup_date:day()})}))?[{status:'CLOSED'}]:[]}
  function expenseTotal(){return cashExpenses.reduce((a,x)=>a+Number(x.amount||0),0)}
  function renderExpenseList(){
    const box=document.getElementById('fvCashExpenseList');if(!box)return;
@@ -4331,9 +4332,24 @@ document.addEventListener('DOMContentLoaded',function(){
         document.getElementById('fvManagerCashupStore').addEventListener('change',()=>{localStorage.setItem('feastervilleStoreCode',document.getElementById('fvManagerCashupStore').value);window.openFvCashup();});
       }
     }
-    let ex=store()==='BIRCH_ACRES'&&me.role==='manager'?[]:await existing();if(ex.length){alert((me.role==='manager'?'This store':'Your sales')+' for '+day()+' have already been closed.');return}
+    birchPreviousClosedAt=null;
+    const selectedStore=store(),selectedDay=day(),birchDay=selectedStore==='BIRCH_ACRES';
+    if(birchDay){
+      await liveToken();
+      const shared=await window.fvBirchSharedCashup({action:'cashup_status',from:selectedDay,to:selectedDay});
+      if(store()!==selectedStore||day()!==selectedDay)return;
+      if(!Array.isArray(shared.closed_dates))throw Error('Could not verify shared till cash-up');
+      if(shared.closed_dates.includes(selectedDay)){alert('No new sales since the last shared cash-up.');return;}
+      birchPreviousClosedAt=shared.last_closed_at?.[selectedDay]||null;
+    }else if((await existing()).length){alert((me.role==='manager'?'This store':'Your sales')+' for '+selectedDay+' have already been closed.');return}
+    if(store()!==selectedStore||day()!==selectedDay)return;
     document.getElementById('fvCashupModal').style.display='flex';document.getElementById('fvCashupIdentity').textContent=(me.role==='manager'?'Manager — All store sales':(me.name||me.display_name||me.email))+' — '+(store()==='BIRCH_ACRES'?'Birch Acres / Noshville':store()==='SIVANA'?'Sivana':'Ndayini')+' — '+day();
     cashExpenses=[];clearPendingExpense();renderExpenseList();document.getElementById('fvCashupNotes').value='';document.getElementById('fvActualCash').value='';
+    document.getElementById('fvSubmitCashup').textContent=birchPreviousClosedAt?'ADDITIONAL CASH-UP':'CLOSE DAY';
+    if(birchPreviousClosedAt){
+      document.getElementById('fvCashupIdentity').textContent+=' — Additional cash-up: count NEW session cash only. Remove previous counted cash; enter any retained opening float.';
+      document.getElementById('fvOpeningFloat').value='0';
+    }
     totals=null;
     const requestedStore=store(), requestedDay=day(), result=await calc();
     if(store()!==requestedStore||day()!==requestedDay)return;
@@ -4348,7 +4364,7 @@ document.addEventListener('DOMContentLoaded',function(){
    try{
     const me=u();if(!me||!totals)return;let actualRaw=document.getElementById('fvActualCash').value;if(actualRaw===''){alert('Enter the actual cash counted.');return}
     const birch=store()==='BIRCH_ACRES';
-    let ex=birch&&me.role==='manager'?[]:await existing();if(ex.length){alert('This day is already closed.');return}
+    if(!birch&&(await existing()).length){alert('This day is already closed.');return}
     const pendingType=document.getElementById('fvCashExpenseType').value,pendingAmount=Number(document.getElementById('fvCashExpense').value||0);
     if(pendingType||pendingAmount>0){if(!addPendingExpense(true))return;}
     let f=Number(document.getElementById('fvOpeningFloat').value||0),e=expenseTotal(),cashupNotes=document.getElementById('fvCashupNotes').value.trim();
@@ -4357,10 +4373,11 @@ document.addEventListener('DOMContentLoaded',function(){
     const revisitNote=window.fvCashupTargetDate?('Revisited unclosed cash-up for '+day()):'';let notes=[revisitNote,expenseNote,cashupNotes].filter(Boolean).join(' | ')||null;
     if(birch){
      await liveToken();
-     const result=await window.fvBirchSharedCashup({action:'cashup',cashup_date:day(),opening_float:f,actual_cash:a,cash_expenses:e,notes});
+     const result=await window.fvBirchSharedCashup({action:'cashup',cashup_date:day(),previous_closed_at:birchPreviousClosedAt,opening_float:f,actual_cash:a,cash_expenses:e,notes});
      const closed=result.cashup;
      cashExpenses=[];totals=null;clearPendingExpense();renderExpenseList();closeFvCashupModal();
-     alert(closed?'Shared till closed. Expected cash '+money(closed.expected_cash)+' | Actual cash '+money(closed.actual_cash)+' | Difference '+money(closed.variance):'Cash-up submitted successfully for management review.');
+     if(typeof window.loadUnclosedCashupsV80==='function')setTimeout(()=>window.loadUnclosedCashupsV80(),150);
+     alert(closed?'Shared cash-up #'+result.session_no+' saved. Expected cash '+money(closed.expected_cash)+' | Actual cash '+money(closed.actual_cash)+' | Difference '+money(closed.variance):'Shared cash-up #'+result.session_no+' submitted. Any new sales will require another cash-up.');
      return;
     }
     let payload={store_code:store(),cashup_date:day(),user_id:me.id,salesperson_name:me.role==='manager'?('Manager — '+(store()==='SIVANA'?'Sivana':'Ndayini')):(me.name||me.display_name||me.email||'Salesperson'),opening_float:f,cash_sales:totals.cash,card_sales:totals.card,mr_d_sales:totals.mrd,uber_eats_sales:totals.uber,other_sales:totals.other,total_sales:totals.total,expected_cash:expected,actual_cash:a,sale_count:totals.count,notes:notes,status:'CLOSED'};
@@ -7524,7 +7541,7 @@ function status(t,bad=false){const el=document.getElementById('fvHistoricalCashu
 function closedAt(v){if(!v)return'';try{return new Intl.DateTimeFormat('en-ZA',{timeZone:'Africa/Johannesburg',dateStyle:'short',timeStyle:'medium'}).format(new Date(v))}catch(_){return String(v)}}
 function summary(rows){
  const s=rows.reduce((a,r)=>{a.sales+=N(r.total_sales);a.cash+=N(r.cash_sales);a.expected+=N(r.expected_cash);a.actual+=N(r.actual_cash);a.variance+=N(r.variance??(N(r.actual_cash)-N(r.expected_cash)));a.count+=N(r.sale_count);return a},{sales:0,cash:0,expected:0,actual:0,variance:0,count:0});
- document.getElementById('fvHistoricalCashupSummaryV59').innerHTML='<div>Cash-Ups<b>'+rows.length+'</b></div><div>Sales<b>'+M(s.sales)+'</b></div><div>Cash Sales<b>'+M(s.cash)+'</b></div><div>Expected Cash<b>'+M(s.expected)+'</b></div><div>Actual Cash<b>'+M(s.actual)+'</b></div><div>Variance<b>'+M(s.variance)+'</b></div><div>Sale Count<b>'+s.count+'</b></div>';
+ document.getElementById('fvHistoricalCashupSummaryV59').innerHTML='<div>Cash-Ups<b>'+rows.reduce((a,r)=>a+(r.session_count||1),0)+'</b></div><div>Feasterville sales<b>'+M(s.sales)+'</b></div><div>Cash Sales<b>'+M(s.cash)+'</b></div><div>Expected Cash<b>'+M(s.expected)+'</b></div><div>Actual Cash<b>'+M(s.actual)+'</b></div><div>Variance<b>'+M(s.variance)+'</b></div><div>Sale Count<b>'+s.count+'</b></div>';
 }
 function noshvilleCell(row, report){
  if(row.store_code!=='BIRCH_ACRES')return '—';
@@ -7572,7 +7589,8 @@ async function load(){
     rows.push({...close,store_code:'BIRCH_ACRES',salesperson_name:close.cashier_name,
      cash_sales:close.feasterville_cash,card_sales:close.feasterville_card,
      mr_d_sales:Number(f?.mrd||0)/100,uber_eats_sales:Number(f?.uber||0)/100,other_sales:Number(f?.other||0)/100,sale_count:f?.count,
-     total_sales:f?Number(f.total)/100:N(close.feasterville_cash)+N(close.feasterville_card),status:'SHARED TILL CLOSED'});
+     total_sales:f?Number(f.total)/100:N(close.feasterville_cash)+N(close.feasterville_card),status:'SHARED TILL — DAILY TOTAL',session_count:(report.sessions||[]).filter(x=>x.cashup_date===close.cashup_date).length||1,
+     notes:[close.notes,...(report.sessions||[]).filter(x=>x.cashup_date===close.cashup_date).map(x=>{const c=x.cashup||{},f=c.tender_breakdown?.feasterville,n=c.tender_breakdown?.noshville||{},nv=Object.values(n).reduce((a,t)=>a+Number(t.cash||0)+Number(t.card||0)+Number(t.other||0),0);return 'Cash-up #'+x.session_no+' ('+closedAt(x.closed_at)+') — Feasterville '+M(Number(f?.total||0)/100)+', Noshville '+M(nv/100)+', actual '+M(c.actual_cash)+', variance '+M(c.variance);})].filter(Boolean).join(' | ')});
    }
    // The manager confirmed that the 7 December count included Noshville cash.
    const legacyDate='2026-12-07';
@@ -8372,11 +8390,18 @@ async function load(){
       ? apiPost('rpc/fv_own_closed_cashup_dates',{p_from:from,p_to:to,p_store_code:store})
       : apiAll(closePath)
   ]);
+  let birchPending=null;
   if(store==='ALL'||store==='BIRCH_ACRES'){
     const shared=await window.fvBirchSharedCashup({action:'cashup_status',from,to});
     if(!Array.isArray(shared.closed_dates))throw Error('Could not verify shared till cash-ups');
-    const seen=new Set(shared.closed_dates);
-    sales=(sales||[]).filter(x=>x.store_code!=='BIRCH_ACRES'||!seen.has(String(x.sale_date)));
+    if(Array.isArray(shared.pending_dates)){
+      birchPending=shared;
+      sales=(sales||[]).filter(x=>x.store_code!=='BIRCH_ACRES');
+      closes=(closes||[]).filter(x=>x.store_code!=='BIRCH_ACRES');
+    }else{
+      const seen=new Set(shared.closed_dates);
+      sales=(sales||[]).filter(x=>x.store_code!=='BIRCH_ACRES'||!seen.has(String(x.sale_date)));
+    }
   }
   if(r==='salesperson')sales=(sales||[]).filter(isOwnSale);
   // For a manager, any CLOSED record closes that store/date. The earlier
@@ -8384,6 +8409,10 @@ async function load(){
   const closed=new Set((closes||[]).filter(x=>String(x.status||'').toUpperCase()==='CLOSED'&&(r==='manager'?true:String(x.user_id||'')===String(user()?.id||''))).map(x=>String(x.store_code)+'|'+String(x.cashup_date)));
   const map=new Map();
   (sales||[]).forEach(x=>{const key=String(x.store_code)+'|'+String(x.sale_date);if(!map.has(key))map.set(key,{store_code:x.store_code,date:x.sale_date,cash:0,card:0,mrd:0,uber:0,other:0,total:0,count:0});const y=map.get(key),v=N(x.total),b=payBucket(x.payment);if(b==='other'&&String(x.payment||'').toLowerCase().replace(/[^a-z0-9]/g,'')==='cashcard'){const cash=N(x.cash_amount),card=N(x.card_amount);if(Math.abs(cash+card-v)>0.01)throw Error('Split tender mismatch on '+x.sale_date+' '+x.store_code);y.cash+=cash;y.card+=card;}else{y[b]+=v;}y.total+=v;y.count++});
+  if(birchPending)for(const date of birchPending.pending_dates){
+    const t=birchPending.pending_totals?.[date]||{};
+    map.set('BIRCH_ACRES|'+date,{store_code:'BIRCH_ACRES',date,cash:N(t.cash)+N(t.noshville_cash),card:N(t.card)+N(t.noshville_card),mrd:N(t.mrd),uber:N(t.uber),other:N(t.other)+N(t.noshville_other),total:N(t.total)+N(t.noshville_cash)+N(t.noshville_card)+N(t.noshville_other),count:N(t.count)});
+  }
   const rows=[...map.values()].filter(x=>!closed.has(String(x.store_code)+'|'+String(x.date))).sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(a.store_code).localeCompare(String(b.store_code)));
   const body=document.getElementById('fvUnclosedCashupBodyV80');
   const table=document.getElementById('fvUnclosedCashupTableV80');
