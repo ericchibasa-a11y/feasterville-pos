@@ -13,6 +13,16 @@ button,.btn{border:0;border-radius:9px;padding:10px 14px;font-weight:800;cursor:
 .cards{align-items:stretch}.card{flex:1;min-width:165px;background:#f8fbf9;border:1px solid var(--line);border-radius:12px;padding:13px}.card .label{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:#5c6d62}.card .value{font-size:23px;font-weight:900;margin-top:6px}.card .sub{font-size:11px;color:#6b7d71;margin-top:5px}.goodtext{color:var(--good)}.badtext{color:var(--bad)}.warntext{color:var(--warn)}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}.section-title{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:10px}.section-title h2{margin:0;font-size:20px}.small{font-size:12px;color:var(--muted)}.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:10px}table{width:100%;border-collapse:collapse;font-size:12.5px}th,td{padding:8px 9px;border-bottom:1px solid #e2e9e4;text-align:left;white-space:nowrap}th{background:#edf5ef;position:sticky;top:0;z-index:1}td.num,th.num{text-align:right}.total td{font-weight:900;background:#f5faf6}.pill{display:inline-block;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:900}.pill.good{background:#e5f5ea;color:#176b2c}.pill.warn{background:#fff3d6;color:#835800}.pill.bad{background:#ffe8e6;color:#a4281f}.pill.info{background:#e8f0ff;color:#1d4ed8}.action{padding:10px 12px;border-left:4px solid #94a3b8;background:#f8fafc;margin:8px 0;border-radius:8px}.action.high{border-left-color:#dc2626}.action.med{border-left-color:#d97706}.action.opp{border-left-color:#2563eb}.action b{display:inline-block;min-width:90px}.review-wrap{max-height:520px;overflow:auto}.review-note{margin:8px 0 0;color:var(--muted);font-size:12px}.loginbox{padding:14px;border:1px solid #b9cfbf;border-radius:10px;background:#f8fbf9}.hidden{display:none!important}
 @media(max-width:900px){.grid2{grid-template-columns:1fr}.card{min-width:145px}.hero h1{font-size:23px}}@media print{body{background:#fff}.wrap{max-width:none;padding:0}.hero{box-shadow:none;border-radius:0}.nav,.filters,.no-print,.loginbox{display:none!important}.panel{box-shadow:none;break-inside:avoid}.table-wrap,.review-wrap{overflow:visible;max-height:none}th{position:static}table{font-size:9px}th,td{padding:4px}.grid2{grid-template-columns:1fr 1fr}.card{min-width:130px}.action{break-inside:avoid}}
+
+/* Management-only pricing & security: follows the existing dashboard styles. */
+.security-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin-top:14px}
+.security-box{border:1px solid var(--line);border-radius:12px;background:#f8fbf9;padding:14px;min-width:0}
+.security-box h3{font-size:16px;margin:0 0 8px}.security-box p{margin:6px 0 10px}
+.security-box .btn{display:inline-block;text-decoration:none;margin:6px 0;color:#142419}
+.security-kpis{margin:12px 0}.security-review{margin:10px 0 0;padding-left:20px;font-size:13px;line-height:1.5}
+.security-review li{padding-bottom:5px}.security-meta{font-size:12px;color:var(--muted)}
+.security-title{align-items:center;flex-wrap:wrap}.security-title .actions{align-items:center}
+@media(max-width:900px){.security-grid{grid-template-columns:1fr}.security-title .actions{width:100%}}
 </style>
 </head>
 <body>
@@ -39,7 +49,7 @@ button,.btn{border:0;border-radius:9px;padding:10px 14px;font-weight:800;cursor:
       </div>
       <div id="mgrLoginMsg" class="small" style="margin-top:8px"></div>
     </div>
-    <div id="dashFilters" class="filters">
+    <div id="dashFilters" class="filters hidden">
       <label>Store<br><select id="store"><option value="ALL">All Stores</option><option value="NDAYENI">Ndayini</option><option value="SIVANA">Sivana</option><option value="BIRCH_ACRES">Birch Acres</option></select></label>
       <label>From Date<br><input id="from" type="date"></label>
       <label>To Date<br><input id="to" type="date"></label>
@@ -47,10 +57,52 @@ button,.btn{border:0;border-radius:9px;padding:10px 14px;font-weight:800;cursor:
       <button id="todayBtn" class="secondary">TODAY</button>
       <button id="monthBtn" class="secondary">THIS MONTH</button>
       <button class="dark" onclick="window.print()">PRINT / SAVE PDF</button>
+      <button type="button" id="mgrSignOutBtn" class="secondary">SIGN OUT</button>
     </div>
     <div id="status" class="status">Checking manager session…</div>
   </div>
 
+
+  <section id="pricingSecurityPanel" class="panel hidden no-print" aria-labelledby="pricingSecurityHeading">
+    <div class="section-title security-title">
+      <div><h2 id="pricingSecurityHeading">Pricing &amp; Security Management</h2><p class="small" style="margin:5px 0 0">Management only · all three stores · live account and control checks</p></div>
+      <div class="actions"><span id="securityQuickStatus" class="pill warn">NOT CHECKED</span><button type="button" class="secondary" id="refreshSecurityBtn">REFRESH SECURITY</button></div>
+    </div>
+    <div id="securityLoadStatus" class="status" role="status" aria-live="polite">Checking manager permissions…</div>
+    <div id="securityDetails" class="hidden">
+      <div class="cards security-kpis" id="securityCards"></div>
+      <div class="security-grid">
+        <div class="security-box">
+          <h3>Management Price Calculator</h3>
+          <p class="small">Review updated stock purchase costs, monthly cost recovery, walk-in and delivery channel pricing before approving changes. Recommendations do not change active selling prices automatically.</p>
+          <div id="pricingAccessStatus" class="status"></div>
+          <a id="securityPricingLink" href="management-price-calculator.html" class="btn primary hidden">OPEN PRICE CALCULATOR</a>
+        </div>
+        <div class="security-box">
+          <h3>Last security review</h3>
+          <div id="securityReviewRecord"></div>
+          <p class="small">Historical tests are separate from the live configuration checks below.</p>
+        </div>
+      </div>
+      <div class="security-grid">
+        <div class="security-box">
+          <h3>Account access by store</h3>
+          <div class="table-wrap"><table><thead><tr><th>Store</th><th class="num">Salespeople</th><th class="num">Inventory controllers</th><th class="num">Inactive</th></tr></thead><tbody id="securityStoreRows"></tbody></table></div>
+          <p class="small" id="securityStaffNote"></p>
+          <p class="small">To manage staff access, use <a href="index.html">POS Home</a> → Users &amp; Access.</p>
+        </div>
+        <div class="security-box">
+          <h3>Live database controls</h3>
+          <div class="table-wrap"><table><thead><tr><th>Control</th><th>Status</th><th>Result</th></tr></thead><tbody id="securityControlRows"></tbody></table></div>
+        </div>
+      </div>
+      <div class="security-box" style="margin-top:14px">
+        <h3>Security review alerts</h3>
+        <div id="securityAlerts"></div>
+        <ul class="security-review" id="securityFollowups"></ul>
+      </div>
+    </div>
+  </section>
   <div id="dashboard" class="hidden">
     <div class="panel">
       <div class="section-title"><h2 id="dashTitle">Management Summary</h2><span id="qualityTag" class="pill warn">PROVISIONAL</span></div>
@@ -135,16 +187,86 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 function today(){return new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Johannesburg'})}
 function monthStart(){return today().slice(0,8)+'01'}
 function storeName(s){return s==='NDAYENI'?'Ndayini':s==='SIVANA'?'Sivana':s==='BIRCH_ACRES'?'Birch Acres':'All Stores'}
-function token(){return sessionStorage.getItem('feastervilleCloudAccessToken')||localStorage.getItem('feastervilleCloudAccessToken')||''}
-function refreshToken(){return sessionStorage.getItem('feastervilleCloudRefreshToken')||localStorage.getItem('feastervilleCloudRefreshToken')||''}
+function token(){return sessionStorage.getItem('feastervilleCloudAccessToken')||''}
+function refreshToken(){return sessionStorage.getItem('feastervilleCloudRefreshToken')||''}
 function setStatus(t,type=''){const e=$('status');e.textContent=t;e.className='status'+(type?' '+type:'')}
-function showLogin(show){$('managerLogin').classList.toggle('hidden',!show);$('dashFilters').classList.toggle('hidden',show)}
-async function refreshAuth(){const rt=refreshToken();if(!rt)throw Error('Your login session has expired. Please sign in again.');const r=await fetch(ROOT+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{apikey:KEY,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:rt})});const text=await r.text();let d={};try{d=text?JSON.parse(text):{}}catch(_){d={}}if(!r.ok||!d.access_token)throw Error(d.message||d.error_description||'Could not renew the login session.');sessionStorage.setItem('feastervilleCloudAccessToken',d.access_token);localStorage.setItem('feastervilleCloudAccessToken',d.access_token);if(d.refresh_token){sessionStorage.setItem('feastervilleCloudRefreshToken',d.refresh_token);localStorage.setItem('feastervilleCloudRefreshToken',d.refresh_token)}return d.access_token}
+function showLogin(show){$('managerLogin').classList.toggle('hidden',!show);$('dashFilters').classList.toggle('hidden',show);if(show){$('dashboard').classList.add('hidden');hideSecurityDetails();$('pricingSecurityPanel').classList.add('hidden')}}
+let securityLoadId=0;
+function hideSecurityDetails(){
+  securityLoadId++;
+  $('securityDetails').classList.add('hidden');$('securityPricingLink').classList.add('hidden');
+  for(const id of ['securityCards','securityReviewRecord','securityStoreRows','securityStaffNote','securityControlRows','securityAlerts','securityFollowups','pricingAccessStatus'])$(id).replaceChildren();
+}
+function clearLegacyTokens(){try{localStorage.removeItem('feastervilleCloudAccessToken');localStorage.removeItem('feastervilleCloudRefreshToken')}catch(_){}}
+function signOutManager(){
+  sessionStorage.removeItem('feastervilleCloudAccessToken');sessionStorage.removeItem('feastervilleCloudRefreshToken');
+  clearLegacyTokens();showLogin(true);location.reload();
+}
+async function callSecurityReport(retry=true){
+  const t=token();if(!t)throw Error('No active manager session.');
+  const response=await fetch(BASE+'/rpc/pos_management_security_status',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+t,'Content-Type':'application/json'},body:'{}',cache:'no-store'});
+  if(response.status===401&&retry&&refreshToken()){await refreshAuth();return callSecurityReport(false)}
+  if(!response.ok){const error=Error(response.status===403?'Active manager access required.':'Live security check could not be completed.');error.status=response.status;throw error}
+  return response.json();
+}
+function securityPill(ok,good,bad){return '<span class="pill '+(ok?'good':'bad')+'">'+esc(ok?good:bad)+'</span>'}
+function dateText(v){if(!v)return 'Not recorded';const d=new Date(v+'T12:00:00+02:00');return Number.isNaN(+d)?'Not recorded':d.toLocaleDateString('en-ZA',{day:'numeric',month:'long',year:'numeric',timeZone:'Africa/Johannesburg'})}
+function securityCard(label,value,sub,cls=''){return '<div class="card"><div class="label">'+esc(label)+'</div><div class="value '+cls+'">'+esc(value)+'</div><div class="sub">'+esc(sub)+'</div></div>'}
+function renderSecurityReport(data){
+  const a=data.accounts,checks=data.checks,review=data.last_review;
+  if(!a||!Array.isArray(checks)||!checks.length||!Array.isArray(data.stores)||!review)throw Error('Incomplete security status response.');
+  const passing=checks.filter(c=>c.ok===true).length,failed=checks.length-passing;
+  const due=today()>=review.next_review;
+  $('securityCards').innerHTML=[
+    securityCard('Active accounts',a.active,a.salespeople+' salespeople · '+a.inventory_controllers+' inventory controllers'),
+    securityCard('Inactive accounts',a.inactive,'Inactive accounts cannot access operational data'),
+    securityCard('Active managers',a.managers,a.managers===1?'One active manager — review continuity':'Authorised management accounts',a.managers===1?'warntext':a.managers===0?'badtext':'goodtext'),
+    securityCard('Live controls passed',passing+' / '+checks.length,failed?failed+' control(s) require review':'Selected configuration checks only',failed?'badtext':'goodtext')
+  ].join('');
+  const pricingAllowed=data.pricing_authorized===true,access=$('pricingAccessStatus');
+  access.className='status '+(pricingAllowed?'good':'warn');
+  access.textContent=pricingAllowed?'Your account is authorised for management pricing.':'Pricing access requires separate management authorisation.';
+  $('securityPricingLink').classList.toggle('hidden',!pricingAllowed);
+  $('securityReviewRecord').innerHTML='<div class="value" style="font-size:23px;font-weight:900">'+esc(review.tests_passed+' / '+review.tests_total)+' tests passed</div><p class="small">Last review: '+esc(dateText(review.date))+'<br>Next review: '+esc(dateText(review.next_review))+'</p>';
+  $('securityStoreRows').innerHTML=data.stores.map(r=>'<tr><td><b>'+esc(storeName(r.store_code))+'</b></td><td class="num">'+esc(r.salespeople)+'</td><td class="num">'+esc(r.inventory_controllers)+'</td><td class="num">'+esc(r.inactive)+'</td></tr>').join('');
+  $('securityStaffNote').textContent=a.managers+' active manager(s) have all-store access. Store totals exclude management accounts.';
+  $('securityControlRows').innerHTML=checks.map(c=>'<tr><td>'+esc(c.label)+'</td><td>'+securityPill(c.ok===true,'PASS','REVIEW')+'</td><td>'+esc(c.result)+'</td></tr>').join('');
+  const alerts=[];
+  if(failed)alerts.push(failed+' monitored database control(s) require attention.');
+  if(a.invalid_active>0)alerts.push(a.invalid_active+' active account(s) have invalid role or store assignments.');
+  if(a.managers===1)alerts.push('Only one active manager is registered. Review management access continuity; do not grant new access without approval.');
+  if(a.managers===0)alerts.push('No active manager detected. Contact the account administrator.');
+  if(due)alerts.push('The next scheduled security review is due. Arrange a new review.');
+  $('securityAlerts').className='status '+(failed||a.invalid_active>0?'bad':alerts.length?'warn':'good');
+  $('securityAlerts').innerHTML=alerts.length?alerts.map(t=>'<div>'+esc(t)+'</div>').join(''):'No exceptions in the monitored live configuration checks.';
+  $('securityFollowups').innerHTML=(data.followups||[]).map(t=>'<li>'+esc(t)+'</li>').join('');
+  const checked=new Date(data.checked_at);
+  $('securityLoadStatus').textContent='Live check: '+(Number.isNaN(+checked)?'time unavailable':checked.toLocaleString('en-ZA',{timeZone:'Africa/Johannesburg'}))+'. These checks do not replace a full security audit.';
+  $('securityLoadStatus').className='status '+(failed?'warn':'good');
+  $('securityQuickStatus').className='pill '+(failed?'bad':'good');
+  $('securityQuickStatus').textContent=failed?'REVIEW REQUIRED':'LIVE CHECKS PASSED';
+  $('securityDetails').classList.remove('hidden');
+}
+async function refreshSecurityPanel(verified=false){
+  if(!verified&&!await verifyManager())return;
+  hideSecurityDetails();const requestId=securityLoadId;
+  $('pricingSecurityPanel').classList.remove('hidden');
+  $('securityQuickStatus').className='pill warn';$('securityQuickStatus').textContent='CHECKING';
+  $('securityLoadStatus').className='status';$('securityLoadStatus').textContent='Checking live account and security controls…';
+  $('refreshSecurityBtn').disabled=true;
+  try{const r=await callSecurityReport();if(requestId!==securityLoadId)return;renderSecurityReport(r)}
+  catch(e){if(requestId!==securityLoadId)return;
+    if(e.status===401||e.status===403){showLogin(true);setStatus('Manager access must be verified again.','warn');return}
+    $('securityQuickStatus').className='pill warn';$('securityQuickStatus').textContent='CHECK UNAVAILABLE';
+    $('securityLoadStatus').textContent='Unable to verify security at present. The financial dashboard can still load. Retry security checks.';$('securityLoadStatus').className='status warn';
+  }finally{$('refreshSecurityBtn').disabled=false}
+}
+async function refreshAuth(){const rt=refreshToken();if(!rt)throw Error('Your login session has expired. Please sign in again.');const r=await fetch(ROOT+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{apikey:KEY,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:rt})});const text=await r.text();let d={};try{d=text?JSON.parse(text):{}}catch(_){d={}}if(!r.ok||!d.access_token)throw Error(d.message||d.error_description||'Could not renew the login session.');sessionStorage.setItem('feastervilleCloudAccessToken',d.access_token);if(d.refresh_token){sessionStorage.setItem('feastervilleCloudRefreshToken',d.refresh_token)}return d.access_token}
 async function authUser(){let t=token();if(!t)throw Error('No active POS login.');let r=await fetch(ROOT+'/auth/v1/user',{headers:{apikey:KEY,Authorization:'Bearer '+t}});if(r.status===401&&refreshToken()){t=await refreshAuth();r=await fetch(ROOT+'/auth/v1/user',{headers:{apikey:KEY,Authorization:'Bearer '+t}})}const text=await r.text();if(!r.ok)throw Error(text||'Could not verify user.');return JSON.parse(text)}
 async function page(path,from,to,retry=true){let t=token();if(!t)throw Error('No active POS login.');let r=await fetch(BASE+'/'+path,{headers:{apikey:KEY,Authorization:'Bearer '+t,Range:from+'-'+to,'Range-Unit':'items'}});const text=await r.text();if(r.status===401&&retry&&refreshToken()){await refreshAuth();return page(path,from,to,false)}if(!r.ok)throw Error(text||('HTTP '+r.status));const d=text?JSON.parse(text):[];return Array.isArray(d)?d:[]}
 async function fetchAll(path,size=1000){return FeastervilleFinance.fetchAll(p=>{const offset=Number(new URLSearchParams(p.split('?')[1]).get('offset'));return page(p.replace(/&limit=\d+&offset=\d+$/, ''),offset,offset+size-1)},path,size)}
-async function verifyManager(){try{const u=await authUser();const p=await fetchAll('pos_profiles?user_id=eq.'+encodeURIComponent(u.id)+'&select=user_id,display_name,role,store_code,active');const prof=p[0];if(!prof||String(prof.role||'').toLowerCase()!=='manager'||prof.active===false)throw Error('Manager access required.');showLogin(false);return prof}catch(e){showLogin(true);setStatus(e.message||String(e),'warn');return null}}
-async function managerSignIn(){const email=($('mgrEmail').value||'').trim(),password=$('mgrPassword').value,msg=$('mgrLoginMsg');try{if(!email||!password)throw Error('Enter Manager email and password.');msg.textContent='Signing in…';const r=await fetch(ROOT+'/auth/v1/token?grant_type=password',{method:'POST',headers:{apikey:KEY,'Content-Type':'application/json'},body:JSON.stringify({email,password})});const text=await r.text();let d={};try{d=text?JSON.parse(text):{}}catch(_){}if(!r.ok||!d.access_token||!d.user)throw Error(d.message||d.error_description||'Sign in failed.');sessionStorage.setItem('feastervilleCloudAccessToken',d.access_token);localStorage.setItem('feastervilleCloudAccessToken',d.access_token);if(d.refresh_token){sessionStorage.setItem('feastervilleCloudRefreshToken',d.refresh_token);localStorage.setItem('feastervilleCloudRefreshToken',d.refresh_token)}const prof=await verifyManager();if(!prof)throw Error('Manager access required.');$('mgrPassword').value='';msg.textContent='Manager signed in.';setStatus('Manager signed in. Loading dashboard…','good');await load()}catch(e){showLogin(true);msg.textContent=e.message||String(e);msg.style.color='#b42318'}}
+async function verifyManager(){try{const u=await authUser();const p=await fetchAll('pos_profiles?user_id=eq.'+encodeURIComponent(u.id)+'&select=user_id,display_name,role,store_code,active');const prof=p[0];if(!prof||String(prof.role||'').toLowerCase()!=='manager'||prof.active!==true)throw Error('Active manager access required.');showLogin(false);return prof}catch(e){showLogin(true);setStatus(e.message||String(e),'warn');return null}}
+async function managerSignIn(){const email=($('mgrEmail').value||'').trim(),password=$('mgrPassword').value,msg=$('mgrLoginMsg');try{if(!email||!password)throw Error('Enter Manager email and password.');msg.textContent='Signing in…';const r=await fetch(ROOT+'/auth/v1/token?grant_type=password',{method:'POST',headers:{apikey:KEY,'Content-Type':'application/json'},body:JSON.stringify({email,password})});const text=await r.text();let d={};try{d=text?JSON.parse(text):{}}catch(_){}if(!r.ok||!d.access_token||!d.user)throw Error(d.message||d.error_description||'Sign in failed.');sessionStorage.setItem('feastervilleCloudAccessToken',d.access_token);if(d.refresh_token){sessionStorage.setItem('feastervilleCloudRefreshToken',d.refresh_token)}const prof=await verifyManager();if(!prof)throw Error('Manager access required.');$('mgrPassword').value='';msg.textContent='Manager signed in.';setStatus('Manager signed in. Loading dashboard…','good');await load()}catch(e){showLogin(true);msg.textContent=e.message||String(e);msg.style.color='#b42318'}}
 function intendedCount(r){return !!r&&(r.counted_by||n(r.physical_count)!==0||(r.notes&&/count|physical|stocktake/i.test(r.notes)))}
 function closeOf(r){if(!r)return 0;return intendedCount(r)?n(r.physical_count):(n(r.opening_qty)+n(r.received_qty)-n(r.used_qty))}
 function isInventoryPurchaseExpense(e){const c=String(e?.category||'').toLowerCase(),d=String(e?.description||'').toLowerCase();return /stock|ingredient|inventory|production input|raw material/.test(c)||/stock purchase|ingredient purchase|production input|raw material/.test(d)}
@@ -157,6 +279,8 @@ function cards(items){$('summaryCards').innerHTML=items.map(x=>'<div class="card
 async function load(){
  const st=$('store').value,from=$('from').value,to=$('to').value;if(!from||!to)return alert('Select From Date and To Date.');if(from>to)return alert('From Date cannot be after To Date.');
  const stores=st==='ALL'?STORES:[st],sf='&store_code=in.('+stores.join(',')+')';
+ if(!await verifyManager())return;
+ void refreshSecurityPanel(true);
  setStatus('Loading live management data…');$('dashboard').classList.add('hidden');
  try{
   const [sales,products,inputs,counts,receipts,other,expenses,cashups]=await Promise.all([
@@ -232,9 +356,9 @@ async function load(){
   $('dashboard').classList.remove('hidden');setStatus('Dashboard loaded successfully.','good');
  }catch(e){console.error(e);setStatus('Could not load management dashboard: '+(e.message||String(e)),'bad')}
 }
-async function init(){const d=today(),q=new URLSearchParams(location.search),valid=v=>/^\d{4}-\d{2}-\d{2}$/.test(v||'');$('from').value=valid(q.get('from'))?q.get('from'):monthStart();$('to').value=valid(q.get('to'))?q.get('to'):d;if(['ALL',...STORES].includes(q.get('store')))$('store').value=q.get('store');$('runBtn').onclick=load;$('todayBtn').onclick=()=>{$('from').value=d;$('to').value=d;load()};$('monthBtn').onclick=()=>{$('from').value=monthStart();$('to').value=today();load()};$('mgrSignInBtn').onclick=managerSignIn;$('mgrPassword').addEventListener('keydown',e=>{if(e.key==='Enter')managerSignIn()});const p=await verifyManager();if(p){setStatus('Manager session verified. Loading dashboard…','good');load()}}
+async function init(){clearLegacyTokens();$('refreshSecurityBtn').onclick=()=>refreshSecurityPanel(false);$('mgrSignOutBtn').onclick=signOutManager;const d=today(),q=new URLSearchParams(location.search),valid=v=>/^\d{4}-\d{2}-\d{2}$/.test(v||'');$('from').value=valid(q.get('from'))?q.get('from'):monthStart();$('to').value=valid(q.get('to'))?q.get('to'):d;if(['ALL',...STORES].includes(q.get('store')))$('store').value=q.get('store');$('runBtn').onclick=load;$('todayBtn').onclick=()=>{$('from').value=d;$('to').value=d;load()};$('monthBtn').onclick=()=>{$('from').value=monthStart();$('to').value=today();load()};$('mgrSignInBtn').onclick=managerSignIn;$('mgrPassword').addEventListener('keydown',e=>{if(e.key==='Enter')managerSignIn()});const p=await verifyManager();if(p){setStatus('Manager session verified. Loading dashboard…','good');load()}}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
 </script>
-<!-- BUILD: FEASTERVILLE_MANAGEMENT_DASHBOARD_V104_20260925 -->
+<!-- BUILD: FEASTERVILLE_MANAGEMENT_DASHBOARD_V105_20261228 -->
 </body></html>
