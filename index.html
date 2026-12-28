@@ -584,6 +584,7 @@ body.print-report #reportContent { position:absolute; left:0; top:0; width:100%;
 
 <section class="panel manager-only" id="costingProfitPanel" style="grid-column:1/-1;display:none">
   <h2>Costing & Pricing / Profitability</h2>
+  <p><a class="manager-only" href="management-price-calculator.html">Open management price calculator — full monthly cost recovery</a></p>
   <p class="small">Manager only. Capture purchase costs for production inputs and direct costs for sellable items. The system uses recipes to calculate product cost, gross profit, margin and suggested selling price.</p>
   <div class="order-head" style="align-items:end;flex-wrap:wrap">
     <label><b>Store</b><br><select id="costStore"><option value="NDAYENI">Ndayeni</option><option value="SIVANA">Sivana</option><option value="BIRCH_ACRES">Birch Acres</option></select></label>
@@ -638,6 +639,7 @@ body.print-report #reportContent { position:absolute; left:0; top:0; width:100%;
     <button type="button" class="cat" data-manager-target="profitLossPanel">PROFIT & LOSS</button>
     <button type="button" class="cat" data-manager-target="storesComparisonPanel">STORES COMPARISON & FINAL P&L</button>
     <button type="button" class="cat" data-manager-target="costingProfitPanel">COSTING & PROFITABILITY</button>
+    <button type="button" class="cat manager-only" onclick="location.href='management-price-calculator.html'">PRICE CALCULATOR</button>
     <button type="button" class="cat" onclick="location.href='management-dashboard.html'">MANAGEMENT DASHBOARD</button>
     <button type="button" class="cat" onclick="location.href='feasterville-audit-reporting.html'">AUDIT & FINANCIAL REPORTING</button>
   </div>
