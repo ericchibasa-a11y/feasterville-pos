@@ -124,6 +124,7 @@ button,.btn{border:0;border-radius:9px;padding:10px 14px;font-weight:800;cursor:
     <div class="panel">
       <div class="section-title"><h2>Store Performance Comparison</h2><span class="small">Profit is provisional while costs/counts are incomplete</span></div>
       <div class="table-wrap"><table><thead><tr><th>Store</th><th class="num">Sales</th><th class="num">Transactions</th><th class="num">Avg Basket</th><th class="num">COGS</th><th class="num">Gross Profit</th><th class="num">Gross Margin</th><th class="num">Opex</th><th class="num">Est. Net Profit</th><th>Cash-Up</th><th class="num">Cash Variance</th></tr></thead><tbody id="storeRows"></tbody></table></div>
+      <div id="sharedTillNote" class="review-note hidden"></div>
     </div>
 
     <div class="grid2">
@@ -178,6 +179,10 @@ const ROOT='https://sflyjcgbxbcwspfuzone.supabase.co';
 const BASE=ROOT+'/rest/v1';
 const KEY='sb_publishable_iASq-tni6KYrFK0R2S35zA_mpwt4MqM';
 const STORES=['NDAYENI','SIVANA','BIRCH_ACRES'];
+// Verified first combined Feasterville checkout date; earlier dates retain legacy cash-up records.
+const BIRCH_SHARED_FROM='2026-12-07';
+const BIRCH_GATEWAY='https://gknaqtvkqjwqwkovmajg.supabase.co/functions/v1/birch-noshville-gateway';
+const BIRCH_PUBLIC_KEY='sb_publishable_P9Tl9D6E9pEZKZVqDWoKFw_NS1C0qR1';
 const $=id=>document.getElementById(id);
 const n=v=>{const x=Number(v);return Number.isFinite(x)?x:0};
 const money=v=>'R'+n(v).toLocaleString('en-ZA',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -271,11 +276,65 @@ function intendedCount(r){return !!r&&(r.counted_by||n(r.physical_count)!==0||(r
 function closeOf(r){if(!r)return 0;return intendedCount(r)?n(r.physical_count):(n(r.opening_qty)+n(r.received_qty)-n(r.used_qty))}
 function isInventoryPurchaseExpense(e){const c=String(e?.category||'').toLowerCase(),d=String(e?.description||'').toLowerCase();return /stock|ingredient|inventory|production input|raw material/.test(c)||/stock purchase|ingredient purchase|production input|raw material/.test(d)}
 function normalizePayment(p){p=String(p||'').toLowerCase().replace(/[_-]/g,' ').trim();if(p.includes('cash'))return'Cash';if(p.includes('card'))return'Card';if(p.includes('mr')&&p.includes('d'))return'Mr D';if(p.includes('uber'))return'Uber Eats';return'Other'}
+function channelBreakdown(sales){
+ const channel={Cash:0,Card:0,'Mr D':0,'Uber Eats':0,Other:0};let invalidSplits=0;
+ for(const sale of sales){
+  const total=n(sale.total),paymentKey=String(sale.payment||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+  if(paymentKey==='cashcard'||paymentKey==='cardcash'){
+   const cash=Number(sale.cash_amount),card=Number(sale.card_amount);
+   if(sale.cash_amount!=null&&sale.card_amount!=null&&Number.isFinite(cash)&&Number.isFinite(card)&&cash>=0&&card>=0&&Math.abs(cash+card-total)<0.011){channel.Cash+=cash;channel.Card+=card;}
+   else{channel.Other+=total;invalidSplits++;}
+  }else channel[normalizePayment(sale.payment)]+=total;
+ }
+ return {channel,invalidSplits};
+}
 function isInternalTransfer(r){return String(r.supplier||'').toUpperCase().startsWith('INTERNAL TRANSFER')||String(r.reference||'').toUpperCase().startsWith('TRF-')}
 function weightedCost(receipts,store,code,end,preferred){let q=0,v=0;for(const r of receipts){if(r.store_code!==store||r.input_code!==code||String(r.receipt_date)>end)continue;const rq=n(r.qty),uc=n(r.unit_cost);if(rq>0&&uc>0){q+=rq;v+=rq*uc}}return q>0?v/q:n(preferred)}
 function emptyRow(cols,text){return '<tr><td colspan="'+cols+'">'+esc(text)+'</td></tr>'}
 function badge(ok,labelGood,labelBad){return '<span class="pill '+(ok?'good':'bad')+'">'+esc(ok?labelGood:labelBad)+'</span>'}
 function cards(items){$('summaryCards').innerHTML=items.map(x=>'<div class="card"><div class="label">'+esc(x.label)+'</div><div class="value '+(x.cls||'')+'">'+x.value+'</div><div class="sub">'+esc(x.sub||'')+'</div></div>').join('')}
+async function readBirchGateway(action,from,to){
+ const t=token();if(!t)throw Error('Manager session required.');
+ const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),15000);
+ try{
+  const r=await fetch(BIRCH_GATEWAY,{method:'POST',headers:{'Content-Type':'application/json',apikey:BIRCH_PUBLIC_KEY,Authorization:'Bearer '+t},body:JSON.stringify({action,from,to}),signal:controller.signal,cache:'no-store'});
+  if(!r.ok)throw Error('Combined cash-up data not available.');
+  return await r.json();
+ }finally{clearTimeout(timer)}
+}
+async function sharedTillStatus(stores,from,to){
+ const state={inScope:stores.includes('BIRCH_ACRES')&&to>=BIRCH_SHARED_FROM,statusVerified:false,reportVerified:false,closed:new Set(),pending:new Set(),prior:new Set(),variance:0,closureCount:0};
+ if(!state.inScope)return state;
+ const sharedFrom=from>BIRCH_SHARED_FROM?from:BIRCH_SHARED_FROM;
+ const [status,report]=await Promise.allSettled([readBirchGateway('cashup_status',sharedFrom,to),readBirchGateway('cashup_report',sharedFrom,to)]);
+ if(status.status==='fulfilled'&&Array.isArray(status.value?.closed_dates)&&Array.isArray(status.value?.pending_dates)){
+  state.statusVerified=true;
+  state.closed=new Set(status.value.closed_dates);state.pending=new Set(status.value.pending_dates);
+  state.prior=new Set(Object.keys(status.value.last_closed_at||{}));
+ }
+ if(report.status==='fulfilled'&&Array.isArray(report.value?.cashups)&&report.value.cashups.every(c=>c.variance!==null&&c.variance!==undefined&&Number.isFinite(Number(c.variance)))){
+  state.reportVerified=true;state.closureCount=report.value.cashups.length;
+  state.variance=report.value.cashups.reduce((total,c)=>total+Number(c.variance),0);
+ }
+ return state;
+}
+function classifyCashups(sales,cashups,shared){
+ const salesStoreDays=new Set(sales.map(x=>x.store_code+'|'+x.sale_date));
+ const closedCashups=cashups.filter(c=>String(c.status||'').toUpperCase()==='CLOSED'&&!(c.store_code==='BIRCH_ACRES'&&c.cashup_date>=BIRCH_SHARED_FROM));
+ const closedStoreDays=new Set(closedCashups.map(x=>x.store_code+'|'+x.cashup_date)), unknownStoreDays=new Set(), reviewStoreDays=new Set();
+ for(const day of salesStoreDays){
+  const [sc,date]=day.split('|');
+  if(sc==='BIRCH_ACRES'&&date>=BIRCH_SHARED_FROM){
+   if(!shared.statusVerified)unknownStoreDays.add(day);
+   else if(shared.closed.has(date)&&!shared.pending.has(date))closedStoreDays.add(day);
+   else if(shared.prior.has(date))reviewStoreDays.add(day);
+  }
+ }
+ const cashComplete=[...salesStoreDays].filter(k=>closedStoreDays.has(k)).length;
+ const cashOutstanding=salesStoreDays.size-cashComplete-unknownStoreDays.size-reviewStoreDays.size;
+ const cashVariance=closedCashups.reduce((a,c)=>a+(c.variance!=null?n(c.variance):(n(c.actual_cash)-n(c.expected_cash))),0);
+ return {salesStoreDays,closedCashups,closedStoreDays,unknownStoreDays,reviewStoreDays,cashComplete,cashOutstanding,cashVariance};
+}
 async function load(){
  const st=$('store').value,from=$('from').value,to=$('to').value;if(!from||!to)return alert('Select From Date and To Date.');if(from>to)return alert('From Date cannot be after To Date.');
  const stores=st==='ALL'?STORES:[st],sf='&store_code=in.('+stores.join(',')+')';
@@ -283,15 +342,16 @@ async function load(){
  void refreshSecurityPanel(true);
  setStatus('Loading live management data…');$('dashboard').classList.add('hidden');
  try{
-  const [sales,products,inputs,counts,receipts,other,expenses,cashups]=await Promise.all([
-   fetchAll('pos_sales?select=id,store_code,sale_date,total,payment&sale_date=gte.'+encodeURIComponent(from)+'&sale_date=lte.'+encodeURIComponent(to)+sf+'&order=sale_date.asc,id.asc'),
+  const [sales,products,inputs,counts,receipts,other,expenses,cashups,shared]=await Promise.all([
+   fetchAll('pos_sales?select=id,store_code,sale_date,total,payment,cash_amount,card_amount&sale_date=gte.'+encodeURIComponent(from)+'&sale_date=lte.'+encodeURIComponent(to)+sf+'&order=sale_date.asc,id.asc'),
    fetchAll('pos_store_products?select=store_code,code,name,category,price,active&active=eq.true'+sf+'&order=store_code.asc,code.asc'),
    fetchAll('pos_store_production_inputs?select=store_code,code,name,unit,category,reorder_level,safety_stock,target_stock,preferred_supplier,preferred_unit_cost,active&active=eq.true'+sf+'&order=store_code.asc,code.asc'),
    fetchAll('pos_store_input_counts?select=store_code,input_code,count_date,opening_qty,received_qty,used_qty,physical_count,variance_qty,notes,counted_by&count_date=lte.'+encodeURIComponent(to)+sf+'&order=count_date.asc,store_code.asc,input_code.asc'),
    fetchAll('pos_stock_receipts?select=store_code,input_code,input_name,unit,qty,unit_cost,receipt_date,supplier,reference&receipt_date=lte.'+encodeURIComponent(to)+sf+'&order=receipt_date.asc'),
    fetchAll('pos_other_income?select=store_code,amount,category,transaction_date&transaction_date=gte.'+encodeURIComponent(from)+'&transaction_date=lte.'+encodeURIComponent(to)+sf+'&order=transaction_date.asc'),
    fetchAll('pos_store_expenses?select=store_code,amount,category,description,expense_date&expense_date=gte.'+encodeURIComponent(from)+'&expense_date=lte.'+encodeURIComponent(to)+sf+'&order=expense_date.asc'),
-   fetchAll('pos_daily_cashups?select=store_code,cashup_date,expected_cash,actual_cash,variance,status&cashup_date=gte.'+encodeURIComponent(from)+'&cashup_date=lte.'+encodeURIComponent(to)+sf+'&order=cashup_date.asc')
+   fetchAll('pos_daily_cashups?select=store_code,cashup_date,expected_cash,actual_cash,variance,status&cashup_date=gte.'+encodeURIComponent(from)+'&cashup_date=lte.'+encodeURIComponent(to)+sf+'&order=cashup_date.asc'),
+   sharedTillStatus(stores,from,to)
   ]);
   const ids=sales.map(x=>x.id),saleItems=[];for(let i=0;i<ids.length;i+=180){const chunk=ids.slice(i,i+180);if(chunk.length)saleItems.push(...await fetchAll('pos_sale_items?select=sale_id,code,name,category,qty,price&sale_id=in.('+chunk.join(',')+')'))}
   const saleStore=new Map(sales.map(x=>[String(x.id),x.store_code]));
@@ -306,8 +366,18 @@ async function load(){
   const salesTotal=sales.reduce((a,x)=>a+n(x.total),0),txns=sales.length,avgBasket=txns?salesTotal/txns:0,otherTotal=other.reduce((a,x)=>a+n(x.amount),0);const operatingExpenses=reportFinance.operatingExpenses,opex=operatingExpenses.reduce((a,x)=>a+n(x.amount),0),gross=salesTotal-cogs,grossMargin=salesTotal?gross/salesTotal*100:0,net=gross+otherTotal-opex;
   const endCounted=inputRows.filter(x=>x.endCount).length,activeInputs=inputRows.length,countCoverage=activeInputs?endCounted/activeInputs*100:0;
   const lowStock=inputRows.filter(x=>n(x.reorder_level)>0&&x.expected<=n(x.reorder_level)).sort((a,b)=>(a.expected-a.reorder_level)-(b.expected-b.reorder_level));
-  const salesStoreDays=new Set(sales.map(x=>x.store_code+'|'+x.sale_date)),closedCashups=cashups.filter(c=>String(c.status||'').toUpperCase()==='CLOSED'),closedStoreDays=new Set(closedCashups.map(x=>x.store_code+'|'+x.cashup_date));const cashVariance=closedCashups.reduce((a,c)=>a+(c.variance!=null?n(c.variance):(n(c.actual_cash)-n(c.expected_cash))),0),cashComplete=[...salesStoreDays].filter(k=>closedStoreDays.has(k)).length;
-  const channel={Cash:0,Card:0,'Mr D':0,'Uber Eats':0,Other:0};sales.forEach(s=>channel[normalizePayment(s.payment)]+=n(s.total));const delivery=channel['Mr D']+channel['Uber Eats'],deliveryShare=salesTotal?delivery/salesTotal*100:0;
+  const {salesStoreDays,closedCashups,closedStoreDays,unknownStoreDays,reviewStoreDays,cashComplete,cashOutstanding,cashVariance}=classifyCashups(sales,cashups,shared);
+  const sharedNote=$('sharedTillNote');
+  sharedNote.classList.toggle('hidden',!shared.inScope);
+  if(shared.inScope){
+   const parts=['Birch Acres uses the combined Feasterville / Noshville cash-up from 7 December 2026. Earlier standalone cash-ups remain included.'];
+   if(!shared.statusVerified)parts.push('Combined closure status could not be verified; affected trading dates are marked unverified, not missing.');
+   else if(reviewStoreDays.size)parts.push(reviewStoreDays.size+' Birch trading date(s) have a recorded closure with unresolved changes or subsequent activity. Reconcile before closing again.');
+   if(shared.reportVerified)parts.push('Recorded combined till variance: '+money(shared.variance)+' across '+shared.closureCount+' closure date(s). This includes Noshville and is not included in the standalone Feasterville variance.');
+   else parts.push('Combined till variance is unavailable; no amount has been assumed.');
+   sharedNote.textContent=parts.join(' ');
+  }
+  const {channel,invalidSplits}=channelBreakdown(sales);const delivery=channel['Mr D']+channel['Uber Eats'],deliveryShare=salesTotal?delivery/salesTotal*100:0;
 
   const pmap=new Map();for(const p of products){if(!pmap.has(p.code))pmap.set(p.code,{code:p.code,name:p.name||p.code,category:p.category||'',qty:0,sales:0})}for(const it of saleItems){const r=pmap.get(it.code)||{code:it.code,name:it.name||it.code,category:it.category||'',qty:0,sales:0};r.qty+=n(it.qty);r.sales+=n(it.qty)*n(it.price);if(!r.name)r.name=it.name||it.code;if(!r.category)r.category=it.category||'';pmap.set(it.code,r)}const productsAll=[...pmap.values()],sold=productsAll.filter(x=>x.qty>0),topProducts=[...sold].sort((a,b)=>b.qty-a.qty||b.sales-a.sales).slice(0,10),bottomProducts=[...sold].sort((a,b)=>a.qty-b.qty||a.sales-b.sales).slice(0,10);const totalUnits=sold.reduce((a,x)=>a+x.qty,0),top10Sales=topProducts.reduce((a,x)=>a+x.sales,0),top10Share=salesTotal?top10Sales/salesTotal*100:0;
 
@@ -316,7 +386,7 @@ async function load(){
   let rankedInputs=inputRows;if(st==='ALL'){const usageDaysByCode=new Map();for(const c of counts){if(c.count_date<from||c.count_date>to||n(c.used_qty)<=0)continue;if(!stores.includes(c.store_code))continue;const k=c.input_code;if(!usageDaysByCode.has(k))usageDaysByCode.set(k,new Set());usageDaysByCode.get(k).add(c.count_date)}const grouped=new Map();for(const x of inputRows){const k=x.code;const r=grouped.get(k)||{code:x.code,name:x.name||x.code,unit:x.unit||'',category:x.category||'',used:0,consumptionCost:0,days:0};r.used+=x.used;r.consumptionCost+=x.consumptionCost;if(!r.name)r.name=x.name||x.code;if(!r.unit)r.unit=x.unit||'';grouped.set(k,r)}rankedInputs=[...grouped.values()].map(r=>({...r,days:(usageDaysByCode.get(r.code)||new Set()).size}))}
   const costedUsed=rankedInputs.filter(x=>x.used>0&&x.consumptionCost>0),topInputs=[...costedUsed].sort((a,b)=>b.consumptionCost-a.consumptionCost).slice(0,10),bottomInputs=[...costedUsed].sort((a,b)=>a.consumptionCost-b.consumptionCost).slice(0,10);let zeroInputReview;const zeroInputBase=inputRows.filter(x=>zeroStoreSet.has(x.store_code));if(st==='ALL'){const zg=new Map();for(const x of zeroInputBase){const r=zg.get(x.code)||{code:x.code,name:x.name,category:x.category||'',unit:x.unit||'',used:0,expected:0,reorder_level:0,stores:new Set()};r.used+=x.used;r.expected+=x.expected;r.reorder_level+=n(x.reorder_level);r.stores.add(x.store_code);if(!r.name)r.name=x.name;if(!r.category)r.category=x.category||'';if(!r.unit)r.unit=x.unit||'';zg.set(x.code,r)}zeroInputReview=[...zg.values()].filter(x=>x.used<=0).map(x=>({...x,storesText:[...x.stores].map(storeName).sort().join(', ')})).sort((a,b)=>String(a.category).localeCompare(String(b.category))||String(a.name).localeCompare(String(b.name)))}else{zeroInputReview=zeroInputBase.filter(x=>x.used<=0).map(x=>({...x,storesText:storeName(x.store_code)})).sort((a,b)=>String(a.category).localeCompare(String(b.category))||String(a.name).localeCompare(String(b.name)))};
 
-  const storeMetrics=stores.map(s=>{const ss=sales.filter(x=>x.store_code===s),si=inputRows.filter(x=>x.store_code===s),so=other.filter(x=>x.store_code===s),se=operatingExpenses.filter(x=>x.store_code===s),sc=closedCashups.filter(x=>x.store_code===s),sv=ss.reduce((a,x)=>a+n(x.total),0),cc=FeastervilleFinance.costOfSales(si),gp=sv-cc,gm=sv?gp/sv*100:0,oo=so.reduce((a,x)=>a+n(x.amount),0),oe=se.reduce((a,x)=>a+n(x.amount),0),np=gp+oo-oe,ssd=new Set(ss.map(x=>x.sale_date)),csd=new Set(sc.map(x=>x.cashup_date)),cv=sc.reduce((a,x)=>a+(x.variance!=null?n(x.variance):(n(x.actual_cash)-n(x.expected_cash))),0);return{store:s,sales:sv,txns:ss.length,avg:ss.length?sv/ss.length:0,cogs:cc,gross:gp,margin:gm,opex:oe,net:np,salesDays:ssd.size,closedDays:[...ssd].filter(d=>csd.has(d)).length,cashVariance:cv}});
+  const storeMetrics=stores.map(s=>{const ss=sales.filter(x=>x.store_code===s),si=inputRows.filter(x=>x.store_code===s),so=other.filter(x=>x.store_code===s),se=operatingExpenses.filter(x=>x.store_code===s),sc=closedCashups.filter(x=>x.store_code===s),sv=ss.reduce((a,x)=>a+n(x.total),0),cc=FeastervilleFinance.costOfSales(si),gp=sv-cc,gm=sv?gp/sv*100:0,oo=so.reduce((a,x)=>a+n(x.amount),0),oe=se.reduce((a,x)=>a+n(x.amount),0),np=gp+oo-oe,ssd=new Set(ss.map(x=>x.sale_date)),cv=sc.reduce((a,x)=>a+(x.variance!=null?n(x.variance):(n(x.actual_cash)-n(x.expected_cash))),0);return{store:s,sales:sv,txns:ss.length,avg:ss.length?sv/ss.length:0,cogs:cc,gross:gp,margin:gm,opex:oe,net:np,salesDays:ssd.size,closedDays:[...ssd].filter(d=>closedStoreDays.has(s+'|'+d)).length,unknownDays:[...ssd].filter(d=>unknownStoreDays.has(s+'|'+d)).length,reviewDays:[...ssd].filter(d=>reviewStoreDays.has(s+'|'+d)).length,cashVariance:cv,standaloneCashups:sc.length}});
 
   cards([
    {label:'POS Sales',value:money(salesTotal),sub:txns+' completed transaction(s)'},
@@ -327,21 +397,22 @@ async function load(){
    {label:'Low Stock Items',value:String(lowStock.length),sub:'At/below reorder level',cls:lowStock.length?'warntext':'goodtext'},
    {label:'Missing Costs',value:String(missingCosts),sub:missingReceiptCosts+' receipt + '+missingBasisCount+' cost-basis issue(s)',cls:missingCosts?'badtext':'goodtext'},
    {label:'End-Date Count Coverage',value:endCounted+' / '+activeInputs,sub:pct(countCoverage)+' of active inputs',cls:countCoverage<100?'warntext':'goodtext'},
-   {label:'Cash-Up Store Days',value:cashComplete+' / '+salesStoreDays.size,sub:'Closed store-days with sales',cls:cashComplete<salesStoreDays.size?'badtext':'goodtext'},
-   {label:'Cash Variance',value:money(cashVariance),sub:'Closed cash-ups only',cls:Math.abs(cashVariance)>1?'warntext':'goodtext'},
+   {label:'Cash-Up Store Days',value:cashComplete+' / '+salesStoreDays.size,sub:cashOutstanding+' outstanding · '+reviewStoreDays.size+' reconciliation · '+unknownStoreDays.size+' unverified',cls:cashComplete<salesStoreDays.size?'warntext':'goodtext'},
+   {label:'Standalone Cash Variance',value:money(cashVariance),sub:'Excludes Birch combined till',cls:Math.abs(cashVariance)>1?'warntext':'goodtext'},
+   ...(shared.inScope?[{label:'Birch Shared Till Variance',value:shared.reportVerified?money(shared.variance):'Unavailable',sub:shared.reportVerified?'Recorded combined closures; includes Noshville':'Not assumed',cls:!shared.reportVerified||Math.abs(shared.variance)>1?'warntext':'goodtext'}]:[]),
    {label:'Delivery Sales',value:money(delivery),sub:pct(deliveryShare)+' of POS sales'},
    {label:'Units Sold',value:qty(totalUnits),sub:zeroProductReview.length+' active product(s) with zero sales'}
   ]);
 
-  const qualityOk=missingCosts===0&&endCounted===activeInputs&&cashComplete===salesStoreDays.size;const qt=$('qualityTag');qt.textContent=qualityOk?'CONTROL CHECKS PASSED':'PROVISIONAL';qt.className='pill '+(qualityOk?'good':'warn');$('qualityNote').className='status '+(qualityOk?'good':'warn');$('qualityNote').innerHTML=qualityOk?'Key cost, count and cash-up checks passed for the selected period.':'Treat profit and margin as provisional: '+missingCosts+' missing cost issue(s), '+(activeInputs-endCounted)+' active input(s) without an end-date physical count, and '+(salesStoreDays.size-cashComplete)+' sales store-day(s) without a closed cash-up.';
+  const qualityOk=missingCosts===0&&endCounted===activeInputs&&cashComplete===salesStoreDays.size&&invalidSplits===0;const qt=$('qualityTag');qt.textContent=qualityOk?'CONTROL CHECKS PASSED':'PROVISIONAL';qt.className='pill '+(qualityOk?'good':'warn');$('qualityNote').className='status '+(qualityOk?'good':'warn');$('qualityNote').innerHTML=qualityOk?'Key cost, count and cash-up checks passed for the selected period.':'Treat profit and margin as provisional: '+missingCosts+' missing cost issue(s), '+(activeInputs-endCounted)+' active input(s) without an end-date physical count, and '+(salesStoreDays.size-cashComplete)+ ' sales store-day(s) not confirmed fully closed ('+cashOutstanding+' outstanding, '+reviewStoreDays.size+' reconciliation, '+unknownStoreDays.size+' unverified).'+(invalidSplits?' '+invalidSplits+' split payment(s) require tender reconciliation.':'');
   $('dashTitle').textContent=storeName(st)+' — '+from+' to '+to;
 
-  const action=[];if(missingCosts)action.push(['high','HIGH','Complete '+missingCosts+' missing cost issue(s) before relying on final margin/profit.']);if(salesStoreDays.size>cashComplete)action.push(['high','HIGH','Close '+(salesStoreDays.size-cashComplete)+' outstanding sales store-day cash-up(s).']);if(activeInputs>endCounted)action.push(['med','CONTROL','Complete the selected end-date physical count for '+(activeInputs-endCounted)+' active production input(s).']);if(lowStock.length)action.push(['med','STOCK','Review/reorder '+lowStock.length+' production input(s) at or below reorder level.']);if(zeroProductReview.length)action.push(['opp','SALES','Review '+zeroProductReview.length+' active zero-sales product(s) for promotion, repricing or menu simplification.']);if(zeroInputReview.length)action.push(['opp','STOCK','Review '+zeroInputReview.length+' active input(s) with zero consumption in the selected period before replenishing.']);action.push(['opp','SALES','Use add-ons and combos to lift the current average basket of '+money(avgBasket)+'.']);if(deliveryShare<10)action.push(['opp','GROWTH','Delivery channels contribute '+pct(deliveryShare)+' of sales; promote profitable Mr D/Uber items without sacrificing margin.']);action.push(['opp','FOCUS','Top 10 products contribute '+pct(top10Share)+' of sales value; keep these items available and visible.']);$('actionsList').innerHTML=action.map(a=>'<div class="action '+a[0]+'"><b>'+esc(a[1])+'</b> '+esc(a[2])+'</div>').join('');
+  const action=[];if(invalidSplits)action.push(['high','TENDER',invalidSplits+' split payment(s) have incomplete amounts; displayed in Other until reconciled.']);if(missingCosts)action.push(['high','HIGH','Complete '+missingCosts+' missing cost issue(s) before relying on final margin/profit.']);if(cashOutstanding)action.push(['high','HIGH','Review and close '+cashOutstanding+' outstanding sales store-day cash-up(s).']);if(reviewStoreDays.size)action.push(['high','RECONCILE',reviewStoreDays.size+' Birch shared till date(s) have a previous closure but require reconciliation or a further cash-up.']);if(unknownStoreDays.size)action.push(['high','VERIFY','Combined cash-up source unavailable for '+unknownStoreDays.size+' Birch sales date(s). Recheck before taking action.']);if(activeInputs>endCounted)action.push(['med','CONTROL','Complete the selected end-date physical count for '+(activeInputs-endCounted)+' active production input(s).']);if(lowStock.length)action.push(['med','STOCK','Review/reorder '+lowStock.length+' production input(s) at or below reorder level.']);if(zeroProductReview.length)action.push(['opp','SALES','Review '+zeroProductReview.length+' active zero-sales product(s) for promotion, repricing or menu simplification.']);if(zeroInputReview.length)action.push(['opp','STOCK','Review '+zeroInputReview.length+' active input(s) with zero consumption in the selected period before replenishing.']);action.push(['opp','SALES','Use add-ons and combos to lift the current average basket of '+money(avgBasket)+'.']);if(deliveryShare<10)action.push(['opp','GROWTH','Delivery channels contribute '+pct(deliveryShare)+' of sales; promote profitable Mr D/Uber items without sacrificing margin.']);action.push(['opp','FOCUS','Top 10 products contribute '+pct(top10Share)+' of sales value; keep these items available and visible.']);$('actionsList').innerHTML=action.map(a=>'<div class="action '+a[0]+'"><b>'+esc(a[1])+'</b> '+esc(a[2])+'</div>').join('');
   const basketTargets=[45,50,55];if(txns){$('growthRows').innerHTML=basketTargets.map(t=>{const achieved=avgBasket>=t,projected=achieved?salesTotal:txns*t,additional=Math.max(0,projected-salesTotal),uplift=salesTotal?additional/salesTotal*100:0;return '<tr><td><b>'+money(t)+'</b></td><td class="num">'+money(projected)+'</td><td class="num">'+money(additional)+'</td><td class="num">'+pct(uplift)+'</td><td>'+(achieved?'<span class="pill good">ACHIEVED</span>':'<span class="pill info">TARGET</span>')+'</td></tr>'}).join('');$('growthNote').textContent='Illustration only: assumes the same '+txns+' transactions and shows the sales effect of increasing average basket value; it is not a sales forecast.'}else{$('growthRows').innerHTML=emptyRow(5,'No transactions in the selected period.');$('growthNote').textContent='Growth targets will calculate once sales are available.'}
 
-  $('storeRows').innerHTML=storeMetrics.map(r=>'<tr><td><b>'+esc(storeName(r.store))+'</b></td><td class="num">'+money(r.sales)+'</td><td class="num">'+r.txns+'</td><td class="num">'+money(r.avg)+'</td><td class="num">'+money(r.cogs)+'</td><td class="num">'+money(r.gross)+'</td><td class="num">'+pct(r.margin)+'</td><td class="num">'+money(r.opex)+'</td><td class="num"><b>'+money(r.net)+'</b></td><td>'+badge(r.closedDays===r.salesDays,r.closedDays+'/'+r.salesDays,'INCOMPLETE '+r.closedDays+'/'+r.salesDays)+'</td><td class="num">'+money(r.cashVariance)+'</td></tr>').join('')||emptyRow(11,'No store data for the selected period.');
+  $('storeRows').innerHTML=storeMetrics.map(r=>'<tr><td><b>'+esc(storeName(r.store))+'</b></td><td class="num">'+money(r.sales)+'</td><td class="num">'+r.txns+'</td><td class="num">'+money(r.avg)+'</td><td class="num">'+money(r.cogs)+'</td><td class="num">'+money(r.gross)+'</td><td class="num">'+pct(r.margin)+'</td><td class="num">'+money(r.opex)+'</td><td class="num"><b>'+money(r.net)+'</b></td><td>'+badge(r.closedDays===r.salesDays,r.closedDays+'/'+r.salesDays,(r.unknownDays?'UNVERIFIED ':r.reviewDays?'RECONCILE ':'INCOMPLETE ')+r.closedDays+'/'+r.salesDays)+'</td><td class="num">'+(r.store==='BIRCH_ACRES'&&shared.inScope?(r.standaloneCashups?money(r.cashVariance)+' · shared separate':'Shared till — see below'):money(r.cashVariance))+'</td></tr>').join('')||emptyRow(11,'No store data for the selected period.');
   $('channelRows').innerHTML=Object.entries(channel).map(([k,v])=>'<tr><td>'+esc(k)+'</td><td class="num">'+money(v)+'</td><td class="num">'+pct(salesTotal?v/salesTotal*100:0)+'</td></tr>').join('')+'<tr class="total"><td>Total POS Sales</td><td class="num">'+money(salesTotal)+'</td><td class="num">100.0%</td></tr>';
-  $('controlRows').innerHTML=[['Purchase cost completeness',missingCosts===0,missingCosts+' issue(s)'],['End-date physical counts',endCounted===activeInputs,endCounted+' / '+activeInputs],['Daily cash-up closure',cashComplete===salesStoreDays.size,cashComplete+' / '+salesStoreDays.size+' store-days'],['Cash variance',Math.abs(cashVariance)<1,money(cashVariance)],['Low stock attention',lowStock.length===0,lowStock.length+' item(s)']].map(r=>'<tr><td>'+esc(r[0])+'</td><td>'+badge(r[1],'OK','REVIEW')+'</td><td class="num">'+esc(r[2])+'</td></tr>').join('');
+  $('controlRows').innerHTML=[['Purchase cost completeness',missingCosts===0,missingCosts+' issue(s)'],['End-date physical counts',endCounted===activeInputs,endCounted+' / '+activeInputs],['Daily cash-up closure',cashComplete===salesStoreDays.size,cashComplete+' / '+salesStoreDays.size+' store-days; '+reviewStoreDays.size+' reconciliation; '+unknownStoreDays.size+' unverified'],['Standalone cash variance',Math.abs(cashVariance)<1,money(cashVariance)],...(shared.inScope?[['Birch combined till variance',shared.reportVerified&&Math.abs(shared.variance)<1,shared.reportVerified?money(shared.variance)+' (includes Noshville)':'Unavailable']]:[]),['Low stock attention',lowStock.length===0,lowStock.length+' item(s)']].map(r=>'<tr><td>'+esc(r[0])+'</td><td>'+badge(r[1],'OK','REVIEW')+'</td><td class="num">'+esc(r[2])+'</td></tr>').join('');
   function productRows(rows){return rows.map((r,i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(r.code)+'</td><td>'+esc(r.name)+'</td><td>'+esc(r.category||'')+'</td><td class="num">'+qty(r.qty)+'</td><td class="num">'+money(r.sales)+'</td><td class="num">'+pct(salesTotal?r.sales/salesTotal*100:0)+'</td></tr>').join('')||emptyRow(7,'No products sold in the selected period.')}
   $('topProductRows').innerHTML=productRows(topProducts);$('bottomProductRows').innerHTML=productRows(bottomProducts);
   function inputTableRows(rows){return rows.map((r,i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(r.code)+'</td><td>'+esc(r.name)+'</td><td>'+esc(r.unit||'')+'</td><td class="num">'+qty(r.used)+'</td><td class="num">'+money(r.consumptionCost)+'</td><td class="num">'+r.days+'</td></tr>').join('')||emptyRow(7,'No costed production-input consumption in the selected period.')}
@@ -360,5 +431,5 @@ async function init(){clearLegacyTokens();$('refreshSecurityBtn').onclick=()=>re
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
 </script>
-<!-- BUILD: FEASTERVILLE_MANAGEMENT_DASHBOARD_V105_20261228 -->
+<!-- BUILD: FEASTERVILLE_MANAGEMENT_DASHBOARD_V106_20261228 -->
 </body></html>
