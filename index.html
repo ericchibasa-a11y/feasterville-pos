@@ -133,20 +133,10 @@ body.print-report #reportContent { position:absolute; left:0; top:0; width:100%;
       <input id="livePassword" type="password" autocomplete="current-password">
     </label>
 
-    <label><b>Display Name</b> <span style="font-size:11px">(for a new account)</span>
-      <input id="liveDisplayName" type="text">
-    </label>
-
     <div class="actions">
       <button type="button" id="liveSignIn" class="primary">SIGN IN</button>
-      <button type="button" id="liveCreate">CREATE ACCOUNT</button>
     </div>
-
-    <hr>
-    <label><b>Manager Setup Code</b>
-      <input id="liveManagerCode" type="password" placeholder="Only for first manager">
-    </label>
-    <button type="button" id="liveClaimManager">MAKE THIS ACCOUNT MANAGER</button>
+    <p style="font-size:13px">Use your assigned Feasterville account. Contact management for a new account or access changes.</p>
 
     <p id="liveMessage" style="font-weight:bold"></p>
   </div>
@@ -154,25 +144,7 @@ body.print-report #reportContent { position:absolute; left:0; top:0; width:100%;
 
 <header><div><h1 style="margin:0">FEASTERVILLE FOOD — POS</h1><div style="font-size:13px;margin-top:3px">51 Senagal Street, Isivana Section, Tembisa</div></div><span id="userBadge">Not logged in</span><button onclick="logout()" style="background:#f4cccc;color:#900;padding:7px 10px">LOGOUT</button></header>
 
-<div id="loginScreen" style="position:fixed;inset:0;background:#111;z-index:9999;display:flex;align-items:center;justify-content:center">
-  <div style="background:#fff;padding:28px;border-radius:14px;width:min(420px,90%);box-shadow:0 10px 40px #0008">
-    <h2 style="margin-top:0">FEASTERVILLE POS LOGIN</h2>
-    <p class="small">Enter your username and password.</p>
-    <label>Role<br><select id="loginRole" style="width:100%;margin:6px 0 12px">
-      <option value="manager">Manager</option>
-      <option value="salesperson">Salesperson</option>
-    </select></label>
-    <label>Username<br><input id="loginUsername" type="text" autocomplete="username" style="width:100%;margin:6px 0 12px" placeholder="manager"></label>
-    <label>Password<br><input id="loginPassword" type="password" autocomplete="current-password" style="width:100%;margin:6px 0 12px" placeholder="admin123" onkeydown="if(event.key==='Enter')login()"></label>
-    <button class="primary" style="width:100%" onclick="login()">LOGIN</button>
-    <p id="loginError" style="color:#a00;font-weight:bold"></p>
-    <p class="small">Demo accounts: manager / admin123 and salesperson1 / 1234.</p>
-    <div style="display:flex;gap:8px;margin-top:8px">
-      <button type="button" onclick="fillLogin('manager','admin123','manager')" style="flex:1;background:#eee">Manager Login</button>
-      <button type="button" onclick="fillLogin('salesperson1','1234','salesperson')" style="flex:1;background:#eee">Salesperson Login</button>
-    </div>
-  </div>
-</div>
+<div id="loginScreen" style="display:none!important" aria-hidden="true"></div>
 <div class="app">
 <section class="panel" id="salesCataloguePanel">
 <div class="order-head">
@@ -719,43 +691,13 @@ function showRecipePanel(){
 }
 
 
-let users=[
-  {id:'USR001',name:'Manager',username:'manager',password:'admin123',role:'manager',active:true},
-  {id:'USR002',name:'Salesperson 1',username:'salesperson1',password:'1234',role:'salesperson',active:true}
-];
-localStorage.setItem('feastervilleUsers',JSON.stringify(users));
-function saveUsers(){localStorage.setItem('feastervilleUsers',JSON.stringify(users));}
-function createUser(){
- if(!currentUser || currentUser.role!=='manager'){alert('Manager access required.');return;}
- const name=document.getElementById('newEmpName').value.trim();
- const username=document.getElementById('newUsername').value.trim().toLowerCase();
- const password=document.getElementById('newPassword').value;
- const role=document.getElementById('newRole').value;
- if(!name||!username||!password){alert('Please complete all user fields.');return;}
- if(users.some(u=>u.username===username)){alert('Username already exists.');return;}
- const id='USR'+String(users.length+1).padStart(3,'0');
- users.push({id,name,username,password,role,active:true});
- saveUsers(); document.getElementById('newEmpName').value='';document.getElementById('newUsername').value='';document.getElementById('newPassword').value='';
- renderUsers();
-}
-function renderUsers(){
- const box=document.getElementById('userList');
- if(!box)return;
- box.innerHTML='<table class="inv-table"><thead><tr><th>Employee</th><th>Username</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody>'+
- users.map(u=>'<tr><td>'+u.name+'</td><td>'+u.username+'</td><td>'+u.role+'</td><td>'+(u.active?'<span class="badge ok">ACTIVE</span>':'<span class="badge bad">INACTIVE</span>')+
- '</td><td><button onclick="toggleUser(\''+u.id+'\')">'+(u.active?'DEACTIVATE':'ACTIVATE')+'</button> <button onclick="resetUserPassword(\''+u.id+'\')">RESET PASSWORD</button></td></tr>').join('')+
- '</tbody></table>';
-}
-function toggleUser(id){
- const u=users.find(x=>x.id===id); if(!u)return;
- if(u.username==='manager'){alert('The main manager account cannot be deactivated here.');return;}
- u.active=!u.active;saveUsers();renderUsers();
-}
-function resetUserPassword(id){
- const u=users.find(x=>x.id===id);if(!u)return;
- const pw=prompt('Enter new temporary password for '+u.name+':');
- if(pw){u.password=pw;saveUsers();alert('Password reset successfully.');}
-}
+let users=[];
+try{localStorage.removeItem('feastervilleUsers');}catch(_){}
+function saveUsers(){}
+function createUser(){alert('Use the live Salesperson & User Management panel.');}
+function renderUsers(){}
+function toggleUser(){alert('Use the live Salesperson & User Management panel.');}
+function resetUserPassword(){alert('Use the live Salesperson & User Management panel.');}
 function showUserPanel(){
  if(currentUser && currentUser.role==='manager'){
   document.getElementById('userPanel').style.display='block';renderUsers();
@@ -764,69 +706,22 @@ function showUserPanel(){
 
 let currentUser=null; try{sessionStorage.removeItem('feastervilleUser');}catch(_){}
 const userRights={
- salesperson:{label:'Salesperson',password:'1234',inventory:false,cashup:false,access:false,discount:false},
- manager:{label:'Manager',password:'admin123',inventory:true,cashup:true,access:true,discount:true}
+ salesperson:{label:'Salesperson',inventory:false,cashup:false,access:false,discount:false},
+ manager:{label:'Manager',inventory:true,cashup:true,access:true,discount:true}
 };
-function fillLogin(username,password,role){
-  const r=document.getElementById('loginRole');
-  const u=document.getElementById('loginUsername');
-  const p=document.getElementById('loginPassword');
-  if(r)r.value=role;
-  if(u)u.value=username;
-  if(p)p.value=password;
-  const e=document.getElementById('loginError');
-  if(e)e.textContent='';
-}
+function fillLogin(){}
 function login(){
-  const role=(document.getElementById('loginRole')?.value||'').trim().toLowerCase();
-  const username=(document.getElementById('loginUsername')?.value||'').trim().toLowerCase();
-  const pw=document.getElementById('loginPassword')?.value||'';
-
-  const canonicalUsers=[
-    {id:'USR001',name:'Manager',username:'manager',password:'admin123',role:'manager',active:true},
-    {id:'USR002',name:'Salesperson 1',username:'salesperson1',password:'1234',role:'salesperson',active:true}
-  ];
-
-  const u=canonicalUsers.find(function(x){
-    return x.role===role && x.username===username && x.password===pw;
-  });
-
-  if(!u){
-    const err=document.getElementById('loginError');
-    if(err)err.textContent='Login failed. Use manager / admin123 or salesperson1 / 1234.';
-    return false;
-  }
-
-  currentUser={
-    id:u.id,
-    username:u.username,
-    name:u.name,
-    role:u.role,
-    label:u.role==='manager'?'Manager: '+u.name:'Salesperson: '+u.name
-  };
-  window.currentUser=currentUser;
-
-  try{sessionStorage.setItem('feastervilleUser',JSON.stringify(currentUser));}catch(e){}
-
-  const err=document.getElementById('loginError');
-  if(err)err.textContent='';
-
-  const screen=document.getElementById('loginScreen');
-  if(screen)screen.style.display='none';
-
-  const badge=document.getElementById('userBadge');
-  if(badge)badge.textContent=currentUser.label;
-
-  try{if(typeof applyRights==='function')applyRights();}catch(e){console.warn('applyRights skipped',e);}
-  try{if(typeof showProductionInputs==='function')showProductionInputs();}catch(e){}
-  try{if(typeof initStockMovement==='function')initStockMovement();}catch(e){}
-  try{if(typeof easyInit==='function')easyInit();}catch(e){}
-  try{if(typeof render==='function')render();}catch(e){}
-  try{if(typeof summary==='function')summary();}catch(e){}
-
-  return true;
+ const overlay=document.getElementById('liveLoginOverlay');
+ if(overlay)overlay.style.removeProperty('display');
+ return false;
 }
-function logout(){sessionStorage.removeItem('feastervilleUser');location.reload();}
+function logout(){
+ if(document.getElementById('liveLogout')){document.getElementById('liveLogout').click();return;}
+ sessionStorage.removeItem('feastervilleUser');
+ sessionStorage.removeItem('feastervilleCloudAccessToken');
+ sessionStorage.removeItem('feastervilleCloudRefreshToken');
+ location.reload();
+}
 function applyRights(){
  if(!currentUser){document.getElementById('loginScreen').style.display='flex';return;}
  document.getElementById('loginScreen').style.display='none';
@@ -1579,6 +1474,7 @@ document.addEventListener('DOMContentLoaded',function(){
 });
 </script><script>
 async function renderProductionInputUsageFromSales(){
+  if(window.currentUser?.role!=='manager')return;
   const body=document.getElementById('usageFromSalesBody');
   const status=document.getElementById('usageFromSalesStatus');
   if(!body)return;
@@ -1761,22 +1657,7 @@ document.addEventListener('DOMContentLoaded',function(){
 
 <script>
 (function(){
-  const SAFE_USERS=[
-    {id:'USR001',name:'Manager',username:'manager',password:'admin123',role:'manager'},
-    {id:'USR002',name:'Salesperson 1',username:'salesperson1',password:'1234',role:'salesperson'}
-  ];
-
-  window.fillLogin=function(username,password,role){
-    const r=document.getElementById('loginRole');
-    const u=document.getElementById('loginUsername');
-    const p=document.getElementById('loginPassword');
-    if(r)r.value=role;
-    if(u)u.value=username;
-    if(p)p.value=password;
-    const e=document.getElementById('loginError');
-    if(e)e.textContent='';
-  };
-
+  window.fillLogin=function(){};
   function fmt(v){
     const n=Number(v||0);
     return 'R'+(Number.isFinite(n)?n:0).toFixed(2);
@@ -2000,11 +1881,13 @@ document.addEventListener('DOMContentLoaded',function(){
     const rows = await api(
       '/rest/v1/pos_profiles?user_id=eq.' +
       encodeURIComponent(user.id) +
-      '&select=user_id,display_name,role,store_code'
+      '&select=user_id,display_name,role,store_code,active'
     );
-    return Array.isArray(rows) && rows.length
-      ? rows[0]
-      : {user_id:user.id, display_name:user.email, role:'salesperson', store_code:'NDAYENI'};
+    const profile = Array.isArray(rows) && rows.length === 1 ? rows[0] : null;
+    if (!profile || profile.active !== true) throw new Error('POS access is inactive or not approved. Please contact management.');
+    if (!['manager','salesperson','inventory_control'].includes(profile.role)) throw new Error('Invalid POS role. Please contact management.');
+    if (profile.role !== 'manager' && !['NDAYENI','SIVANA','BIRCH_ACRES'].includes(profile.store_code)) throw new Error('No valid store is assigned. Please contact management.');
+    return profile;
   }
 
   function enforceRecipeManagerOnly(){
@@ -2298,62 +2181,8 @@ document.addEventListener('DOMContentLoaded',function(){
     }
   }
 
-  async function createAccount() {
-    try {
-      setMessage('Creating account...');
-      const email = el('liveEmail').value.trim();
-      const password = el('livePassword').value;
-      const displayName = el('liveDisplayName').value.trim();
-
-      if (!email || !password || !displayName) {
-        throw new Error('Enter email, password and display name.');
-      }
-
-      const data = await api('/auth/v1/signup', {
-        method:'POST',
-        body:JSON.stringify({
-          email:email,
-          password:password,
-          data:{display_name:displayName}
-        })
-      });
-
-      if (data && data.access_token) {
-        await activate(data);
-        setMessage('Account created and signed in.');
-      } else {
-        setMessage('Account created. If email confirmation is enabled, confirm your email and then sign in.');
-      }
-    } catch (err) {
-      console.error(err);
-      setMessage(err.message, true);
-    }
-  }
-
-  async function claimManager() {
-    try {
-      if (!accessToken) throw new Error('Sign in first.');
-      const code = el('liveManagerCode').value;
-
-      const result = await api('/rest/v1/rpc/claim_pos_manager', {
-        method:'POST',
-        body:JSON.stringify({setup_code:code})
-      });
-
-      if (result !== true) throw new Error('Manager setup code is incorrect.');
-
-      const user = await api('/auth/v1/user');
-      const profile = await getProfile(user);
-      applyProfile(user, profile);
-      setMessage('Manager access enabled.');
-    } catch (err) {
-      console.error(err);
-      setMessage(err.message, true);
-    }
-  }
-
   async function pushState(key, value) {
-    if (!accessToken) return;
+    if (!accessToken || currentProfile?.role !== "manager" || currentProfile?.active !== true) return;
     try {
       await api('/rest/v1/pos_state?on_conflict=key', {
         method:'POST',
@@ -2539,8 +2368,6 @@ document.addEventListener('DOMContentLoaded',function(){
   };
 
   el('liveSignIn').addEventListener('click', signIn);
-  el('liveCreate').addEventListener('click', createAccount);
-  el('liveClaimManager').addEventListener('click', claimManager);
   el('liveLogout').addEventListener('click', function() {
     window.salesSessionUser=null;
     window.inventorySessionUser=null;
