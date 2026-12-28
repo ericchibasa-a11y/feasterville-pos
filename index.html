@@ -889,6 +889,7 @@ function invRows(){
   });
 }
 function showInventory(){
+ if(!document.getElementById('inventoryContent'))return;
   const rows=invRows(), totalStock=rows.reduce((a,r)=>a+Math.max(r.expected,0),0);
   const low=rows.filter(r=>r.expected<=r.reorder).length, variances=rows.filter(r=>r.variance!==0).length;
   document.getElementById('inventoryContent').innerHTML=`
@@ -905,6 +906,7 @@ function showInventory(){
     </tr>`).join('')}</tbody></table>`;
 }
 function showStockIn(){
+ if(!document.getElementById('inventoryContent'))return;
  document.getElementById('inventoryContent').innerHTML=`
  <h3>Receive Stock</h3><p class="small">Enter stock received. This is added to the selected product's inventory.</p>
  <div class="order-head"><select id="stockProduct">${activeProducts().map(p=>`<option value="${p.code}">${p.code} — ${p.name}</option>`).join('')}</select>
@@ -920,6 +922,7 @@ function addStock(){
  saveInventory(); showStockIn();
 }
 function showCount(){
+ if(!document.getElementById('inventoryContent'))return;
  document.getElementById('inventoryContent').innerHTML=`
  <h3>Physical Stock Count</h3><p class="small">Enter the quantity physically counted. Variance will be calculated against expected stock.</p>
  <table class="inv-table"><thead><tr><th>Code</th><th>Product</th><th>Expected</th><th>Physical Count</th><th>Variance</th></tr></thead><tbody>
@@ -927,11 +930,13 @@ function showCount(){
 }
 function setCount(code,value){ inventory[code].count=Number(value||0); saveInventory(); showCount(); }
 function showVariance(){
+ if(!document.getElementById('inventoryContent'))return;
  const rows=invRows().filter(r=>r.variance!==0);
  document.getElementById('inventoryContent').innerHTML=`<h3>Stock Variances</h3><table class="inv-table"><thead><tr><th>Code</th><th>Product</th><th>Expected</th><th>Count</th><th>Variance</th><th>Action</th></tr></thead><tbody>
  ${rows.length?rows.map(r=>`<tr><td>${r.code}</td><td>${r.name}</td><td>${r.expected}</td><td>${r.count}</td><td><b>${r.variance}</b></td><td>${r.variance<0?'<span class="badge bad">SHORT</span>':'<span class="badge warn">SURPLUS</span>'}</td></tr>`).join(''):'<tr><td colspan="6">No variances recorded.</td></tr>'}</tbody></table>`;
 }
 function showReorder(){
+ if(!document.getElementById('inventoryContent'))return;
  const rows=invRows().filter(r=>r.expected<=r.reorder);
  document.getElementById('inventoryContent').innerHTML=`<h3>Reorder List</h3><table class="inv-table"><thead><tr><th>Code</th><th>Product</th><th>Expected</th><th>Reorder Level</th><th>Suggested Qty</th></tr></thead><tbody>
  ${rows.length?rows.map(r=>`<tr><td>${r.code}</td><td>${r.name}</td><td>${r.expected}</td><td>${r.reorder}</td><td><b>${Math.max(r.reorder*2-r.expected,1)}</b></td></tr>`).join(''):'<tr><td colspan="5">No products currently require reorder.</td></tr>'}</tbody></table>`;
@@ -1136,6 +1141,7 @@ function removePIRecipe(i){
 }
 
 function showProductionInputs(){
+ if(!document.getElementById('productionInputsBody'))return;
  if(!currentUser || currentUser.role!=='manager'){alert('Manager access required.');return;}
  const rows=rawRows();
  document.getElementById('productionInputsBody').innerHTML=rows.map(r=>{
@@ -1261,7 +1267,9 @@ function addSeparatedStock(){
 }
 
 document.getElementById('discount').addEventListener('input',render);
-cats(); filterCat('ALL',document.querySelector('.cat')); render(); summary(); initInventory();initSeparatedInventory();initRecipes();applyRights();showReport('sales',document.querySelector('#reportsPanel .cat'));showRecon('finished',document.querySelector('#reconPanel .cat'));showProductionInputs();
+cats(); filterCat('ALL',document.querySelector('.cat')); render(); summary(); initInventory();applyRights();
+// Legacy report panels are not initialised before an approved live manager signs in.
+if(currentUser?.role==='manager'){initSeparatedInventory();initRecipes();showReport('sales',document.querySelector('#reportsPanel .cat'));showRecon('finished',document.querySelector('#reconPanel .cat'));showProductionInputs();}
 </script>
 <script>
 const OLD_LAYOUT_RECIPE_INPUT_OPTIONS=`<option value="">-- Select Production Input --</option><option value="RAW-001">Potatoes / Chips (KG)</option><option value="RAW-002">Polony (KG)</option><option value="RAW-003">Special (KG)</option><option value="RAW-004">Cheese (KG)</option><option value="RAW-005">Vienna (EA)</option><option value="RAW-006">Egg (EA)</option><option value="RAW-007">Russian (EA)</option><option value="RAW-008">Beef Burger Patty (EA)</option><option value="RAW-009">Chicken Burger Patty (EA)</option><option value="RAW-010">Pork Rib Patty (EA)</option><option value="RAW-011">Chicken Rib Patty (EA)</option><option value="RAW-012">Ham (KG)</option><option value="RAW-013">Bacon (KG)</option><option value="RAW-014">Chicken Breast (KG)</option><option value="RAW-015">Chicken Polony (KG)</option><option value="RAW-016">Chicken Vienna (EA)</option><option value="RAW-017">Lettuce (EA)</option><option value="RAW-018">Tomato (KG)</option><option value="RAW-019">Atchar (KG)</option><option value="RAW-020">Chicken Wings (KG)</option><option value="RAW-021">Pork Ribs (KG)</option><option value="RAW-022">Popcorn (KG)</option>`;
