@@ -4,7 +4,7 @@ const ROOT='https://sflyjcgbxbcwspfuzone.supabase.co',KEY='sb_publishable_iASq-t
 const E=window.FeastervillePricing,$=id=>document.getElementById(id),ss=window.sessionStorage;
 const tokenKey='feastervilleCloudAccessToken',refreshKey='feastervilleCloudRefreshToken';
 const STORES={BIRCH_ACRES:'Birch Acres',NDAYENI:'Ndayeni',SIVANA:'Sivana'};
-const planKeys=['recipeOverrides','ingredientOverrides','forecastOverrides','packagingOverrides','priorPrices'];
+const planKeys=['recipeOverrides','ingredientOverrides','forecastOverrides','packagingOverrides','priorPrices','partnerPrices'];
 const state={user:null,store:null,period:null,plan:null,version:null,dirty:false,snapshot:null,range:null,result:null,busy:false,ticket:0,detail:null,quote:[{name:'',packCost:null,packQty:null,qty:null,yield:100,type:'Food'}]};
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=x=>E.num(x)===null?'—':Number(x).toLocaleString('en-ZA',{style:'currency',currency:'ZAR',minimumFractionDigits:2,maximumFractionDigits:2});
@@ -53,7 +53,7 @@ function newPeriodPlan(template,month){
  const start=prior.toISOString().slice(0,10),end=last.toISOString().slice(0,10);
  if(start<=now){p.historyStart=start;p.historyEnd=end<now?end:now;}
  // Preserve cost assumptions and recipe/yield settings, but forecast is a new month's decision.
- p.forecastOverrides={};return p;
+ p.forecastOverrides={};p.partnerPrices={};return p;
 }
 async function loadPlan({force=false}={}){
  if(!state.user||state.busy)return;
@@ -78,6 +78,24 @@ async function loadPlan({force=false}={}){
  }catch(e){if(e.status===401||e.status===403)locked(e.message);else{status(e.message,true);state.plan=null;state.snapshot=null;state.result=null;state.range=null;state.store=null;state.period=null;changeDirty(false);clearScreen();$('budgetFields').replaceChildren();$('budgetSummary').replaceChildren();}}
  finally{if(ticket===state.ticket)busy(false);}
 }
+// Uses existing authenticated manager-only receipt permissions; never writes stock.
+async function weightedReceiptCosts(data){
+ const end=today(),startDate=new Date(end+'T00:00:00Z');startDate.setUTCDate(startDate.getUTCDate()-59);
+ const start=startDate.toISOString().slice(0,10),totals={};
+ for(let offset=0;;offset+=250){
+  const params=new URLSearchParams({select:'id,input_code,receipt_date,qty,unit,unit_cost,reference,supplier',input_code:'in.(RAW-001,RAW-007)',store_code:'in.(BIRCH_ACRES,NDAYENI,SIVANA)',and:'(receipt_date.gte.'+start+',receipt_date.lte.'+end+')',order:'id.asc',limit:'250',offset:String(offset)});
+  const batch=await request('/rest/v1/pos_stock_receipts?'+params);
+  if(!Array.isArray(batch))throw Error('Weighted receipt response invalid');
+  for(const r of batch){
+   const unit=r.input_code==='RAW-001'?'KG':'EA',ref=String(r.reference||'');
+   if(String(r.unit||'').trim().toUpperCase()!==unit||!E.positive(r.qty)||!E.positive(r.unit_cost)||(!ref&&!r.supplier)||/last.?cost|cost pending|not verified|reference cost|internal transfer/i.test(ref))continue;
+   const t=totals[r.input_code]||(totals[r.input_code]={qty:0,value:0});t.qty+=Number(r.qty);t.value+=Number(r.qty)*Number(r.unit_cost);
+  }
+  if(batch.length<250)break;
+  if(offset>=24750)throw Error('Weighted receipt volume exceeds safe fetch limit');
+ }
+ for(const i of data.inputs){const t=totals[i.code];if(t&&t.qty>0){i.weighted_cost=Math.round(t.value/t.qty*100)/100;i.weighted_qty=t.qty;}}
+}
 async function fetchSnapshot(ticket=state.ticket){
  const p=state.plan;if(!p)return;
  if(!(E.observedDays(p)>=1&&E.observedDays(p)<=366)||p.historyEnd>today()){state.snapshot=null;state.range=null;renderModel();throw Error('Historical sales dates must be valid and end no later than today.');}
@@ -85,7 +103,10 @@ async function fetchSnapshot(ticket=state.ticket){
  const data=await rpc('pos_pricing_live_snapshot',{p_store:store,p_start:start,p_end:end});
  if(ticket!==state.ticket||store!==state.store||start!==state.plan.historyStart||end!==state.plan.historyEnd)return;
  if(!data||!Array.isArray(data.products)||!Array.isArray(data.inputs))throw Error('Invalid snapshot response.');
- state.snapshot=data;state.range=start+'|'+end;renderModel();status('Live costs refreshed '+fmtDate(data.as_of)+' SAST · '+STORES[store]+'. '+(state.dirty?'Unsaved planning edits are preserved.':''));
+ let weightedWarning='';
+ try{await weightedReceiptCosts(data);}catch(e){if(e.status===401||e.status===403)throw e;weightedWarning=' Weighted costs unavailable; displayed fallback is provisional.';}
+ if(ticket!==state.ticket||store!==state.store||start!==state.plan.historyStart||end!==state.plan.historyEnd)return;
+ state.snapshot=data;state.range=start+'|'+end;renderModel();status('Live costs refreshed '+fmtDate(data.as_of)+' SAST · '+STORES[store]+'.'+weightedWarning+' '+(state.dirty?'Unsaved planning edits are preserved.':''));
 }
 async function refreshLive(quiet=false){
  if(!state.user||!state.plan||state.busy||document.hidden||$('detail').open)return;
@@ -150,7 +171,7 @@ function renderMenu(){
  const rows=filtered();
  $('menuRows').innerHTML=rows.length?rows.map(p=>{
   const m=targetMargin(p),n=targetMargin(p,true),risk=p.recommended===null?'bad':'warn';
-  return '<tr><td><span class="code">'+esc(p.code)+'</span>'+esc(p.name)+'</td><td>'+esc(p.ch)+'</td><td class="num">'+money(p.current)+'</td><td class="num">'+money(p.full)+'</td><td class="num"><strong>'+money(p.recommended)+'</strong></td><td class="num '+marginClass(m)+'">'+pct(m)+'</td><td class="num '+marginClass(n)+'">'+pct(n)+'</td><td class="num">'+qty(p.forecast)+'</td><td><span class="pill '+risk+'">'+esc(p.review)+'</span></td><td><button type="button" class="subtle" data-product="'+esc(p.code)+'">Open</button></td></tr>';
+  return '<tr><td><span class="code">'+esc(p.code)+'</span>'+esc(p.name)+'</td><td>'+esc(p.ch)+'</td><td class="num">'+money(p.current)+'</td><td class="num">'+money(p.full)+'</td><td class="num"><strong>'+money(p.recommended)+'</strong>'+(p.partner!==null?'<div class="sub">Partner proposal: '+money(p.partner)+' · '+pct(p.ch==='Walk-in'||state.plan.marginBasis==='gross'?p.partnerMargin:p.partnerRetained)+'</div>':'')+'</td><td class="num '+marginClass(m)+'">'+pct(m)+'</td><td class="num '+marginClass(n)+'">'+pct(n)+'</td><td class="num">'+qty(p.forecast)+'</td><td><span class="pill '+risk+'">'+esc(p.review)+'</span></td><td><button type="button" class="subtle" data-product="'+esc(p.code)+'">Open</button></td></tr>';
  }).join(''):'<tr><td colspan="10" class="empty">'+(state.result?'No matching products.':'Refresh live data to calculate prices.')+'</td></tr>';
  $('menuCount').textContent=rows.length+' of '+(state.result?.rows.length??0)+' active product lines';
 }
@@ -161,7 +182,7 @@ function renderIngredients(){
  const selected=all.filter(i=>(!term||(i.code+' '+i.name).toLowerCase().includes(term))&&(mode==='ALL'||mode==='receipt'&&String(i.source).startsWith('Stock receipt')||mode==='review'&&(!String(i.source).startsWith('Stock receipt')||i.warning)||mode==='missing'&&i.cost===null));
  $('inputsRows').innerHTML=selected.length?selected.map(i=>{
   const o=state.plan.ingredientOverrides[i.code]||{},synthetic=i.code.startsWith('STD-'),id=esc(i.code);
-  return '<tr><td><span class="code">'+id+'</span>'+esc(i.name)+'</td><td>'+esc(i.unit)+'</td><td class="num"><strong>'+unitMoney(i.cost)+'</strong></td><td>'+esc(i.source)+'<div class="sub warning">'+esc(i.warning)+'</div></td><td>'+(synthetic?'—':'<input aria-label="Fallback pack cost '+id+'" class="edit" type="number" min="0" step=".0001" data-ingredient="'+id+'" data-field="packCost" value="'+esc(o.packCost??'')+'">')+'</td><td>'+(synthetic?'—':'<input aria-label="Fallback pack quantity '+id+'" class="edit" type="number" min=".0001" step=".0001" data-ingredient="'+id+'" data-field="packQty" value="'+esc(o.packQty??'')+'">')+'</td><td><input aria-label="Usable yield '+id+'" class="edit" type="number" min=".01" max="100" step=".01" data-ingredient="'+id+'" data-field="yield" value="'+esc(o.yield??100)+'"></td></tr>';
+  return '<tr><td><span class="code">'+id+'</span>'+esc(i.name)+'</td><td>'+esc(i.unit)+'</td><td class="num"><strong>'+unitMoney(i.cost)+'</strong></td><td>'+esc(i.source)+'<div class="sub warning">'+esc(i.warning)+'</div>'+(synthetic?'':'<select aria-label="Cost basis '+id+'" data-ingredient="'+id+'" data-field="basis">'+[['latest','Latest receipt'],['planning','Planning rate'],['weighted','60-day group average'],['benchmark','Benchmark until new receipt'],['unverified','Hold - unverified']].filter(([v])=>v!=='weighted'||['RAW-001','RAW-007'].includes(i.code)).map(([v,label])=>'<option value="'+v+'" '+((o.basis||'latest')===v?'selected':'')+'>'+label+'</option>').join('')+'</select>')+'</td><td>'+(synthetic?'—':'<input aria-label="Planning / fallback pack cost '+id+'" class="edit" type="number" min="0" step=".0001" data-ingredient="'+id+'" data-field="packCost" value="'+esc(o.packCost??'')+'">')+'</td><td>'+(synthetic?'—':'<input aria-label="Planning / fallback pack quantity '+id+'" class="edit" type="number" min=".0001" step=".0001" data-ingredient="'+id+'" data-field="packQty" value="'+esc(o.packQty??'')+'">')+'</td><td><input aria-label="Usable yield '+id+'" class="edit" type="number" min=".01" max="100" step=".01" data-ingredient="'+id+'" data-field="yield" value="'+esc(o.yield??100)+'"></td></tr>';
  }).join(''):'<tr><td colspan="7" class="empty">No matching inputs.</td></tr>';
 }
 $('inputSearch').addEventListener('input',renderIngredients);$('inputStatus').addEventListener('change',renderIngredients);
@@ -169,7 +190,7 @@ $('inputsRows').addEventListener('change',ev=>{
  const el=ev.target,k=el.dataset.ingredient,field=el.dataset.field;if(!k||!field||!state.plan)return;
  if(el.value!==''&&!el.checkValidity()){status('Enter a valid, non-negative cost, positive quantity or yield from 0.01 to 100.',true);renderIngredients();return;}
  const o={...(state.plan.ingredientOverrides[k]||{})};
- if(el.value==='')delete o[field];else o[field]=Number(el.value);
+ if(el.value==='')delete o[field];else if(field==='basis'){o.basis=el.value;if(el.value==='benchmark')o.asOf=today();}else o[field]=Number(el.value);
  if(Object.keys(o).length)state.plan.ingredientOverrides[k]=o;else delete state.plan.ingredientOverrides[k];
  changeDirty();renderModel();
 });
@@ -193,7 +214,7 @@ function renderDetail(){
  const d=state.detail;if(!d||!state.snapshot)return;
  const plan=detailPlan(),r=E.calculate(state.snapshot,plan),p=r.rows.find(x=>x.code===d.code);if(!p)return;
  $('detailCosts').innerHTML=dl([['Ingredients / recipe',money(p.rc.cost)],['Waste allowance',money(p.waste)],['Transport',money(p.transport)],['Extra packaging',money(p.extra)],['Direct cost',money(p.direct)],['Allocated overhead',money(p.overhead)],['Full product cost',money(p.full)]]);
- $('detailPrices').innerHTML=dl([['Current price',money(p.current)],['Prior partner discussion price',money(p.prior)],['Recommended price',money(p.recommended)],['Current gross margin',pct(p.currentMargin)],['Recommended gross margin',pct(p.margin)],['Recommended retained margin',pct(p.retainedMargin)],['Channel deduction',pct(p.fee)],['Profit at recommendation',money(p.profit)],['Forecast units',qty(p.forecast)]]);
+ $('detailPrices').innerHTML=dl([['Current price',money(p.current)],['Prior partner discussion price',money(p.prior)],['Final proposal (pending approval)',money(p.partner)],['Margin at proposal',pct(p.ch==='Walk-in'||state.plan.marginBasis==='gross'?p.partnerMargin:p.partnerRetained)],['Recommended price',money(p.recommended)],['Current gross margin',pct(p.currentMargin)],['Recommended gross margin',pct(p.margin)],['Recommended retained margin',pct(p.retainedMargin)],['Channel deduction',pct(p.fee)],['Profit at recommendation',money(p.profit)],['Forecast units',qty(p.forecast)]]);
  const choices=[...r.ingredients.values()].sort((a,b)=>a.name.localeCompare(b.name));
  $('detailRows').innerHTML=d.rows.length?d.rows.map((rr,i)=>{
   const item=r.ingredients.get(rr.code),line=E.nonneg(rr.qty)&&E.nonneg(item?.cost)?Number(rr.qty)*Number(item.cost):null;
@@ -235,8 +256,8 @@ function renderQuoteResult(){
 function csvCell(x){let v=x===null||x===undefined?'':String(x);if(typeof x==='string'&&/^[=+@-]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"';}
 $('export').onclick=()=>{
  if(!state.result){status('Load live results first.',true);return;}
- const rows=[['Store','Budget period','Code','Product','Channel','Current price','Cost per product','Calculated price','Current margin %','Calculated margin %','Margin basis','Forecast quantity','Prior discussion price','Review']];
- for(const p of filtered())rows.push([STORES[state.store],state.period,p.code,p.name,p.ch,p.current,p.full,p.recommended,E.num(targetMargin(p))===null?null:targetMargin(p)*100,E.num(targetMargin(p,true))===null?null:targetMargin(p,true)*100,p.ch==='Walk-in'?'Gross':state.plan.marginBasis,p.forecast,p.prior,p.review]);
+ const rows=[['Store','Budget period','Code','Product','Channel','Current price','Cost per product','Calculated price','Current margin %','Calculated margin %','Margin basis','Forecast quantity','Prior discussion price','Final partner proposal','Margin at proposal %','Review']];
+ for(const p of filtered())rows.push([STORES[state.store],state.period,p.code,p.name,p.ch,p.current,p.full,p.recommended,E.num(targetMargin(p))===null?null:targetMargin(p)*100,E.num(targetMargin(p,true))===null?null:targetMargin(p,true)*100,p.ch==='Walk-in'?'Gross':state.plan.marginBasis,p.forecast,p.prior,p.partner,(p.ch==='Walk-in'||state.plan.marginBasis==='gross'?p.partnerMargin:p.partnerRetained)===null?null:100*(p.ch==='Walk-in'||state.plan.marginBasis==='gross'?p.partnerMargin:p.partnerRetained),p.review]);
  const url=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(csvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='Feasterville-pricing-'+state.store+'-'+state.period.slice(0,7)+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{
@@ -250,3 +271,4 @@ window.addEventListener('focus',()=>refreshLive(true));
 setInterval(()=>refreshLive(true),60000);
 const token=ss.getItem(tokenKey);if(token)verify();else locked('Sign in with your existing manager account.');
 })();
+
