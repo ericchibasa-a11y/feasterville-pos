@@ -88,7 +88,7 @@ async function weightedReceiptCosts(data){
   if(!Array.isArray(batch))throw Error('Weighted receipt response invalid');
   for(const r of batch){
    const unit=r.input_code==='RAW-001'?'KG':'EA',ref=String(r.reference||'');
-   if(String(r.unit||'').trim().toUpperCase()!==unit||!E.positive(r.qty)||!E.positive(r.unit_cost)||(!ref&&!r.supplier)||/last.?cost|cost pending|not verified|reference cost|internal transfer/i.test(ref))continue;
+   if((String(r.unit||'').trim().toUpperCase()==='EACH'?'EA':String(r.unit||'').trim().toUpperCase())!==unit||!E.positive(r.qty)||!E.positive(r.unit_cost)||(!ref&&!r.supplier)||/last.?cost|cost pending|not verified|reference cost|internal transfer/i.test(ref))continue;
    const t=totals[r.input_code]||(totals[r.input_code]={qty:0,value:0});t.qty+=Number(r.qty);t.value+=Number(r.qty)*Number(r.unit_cost);
   }
   if(batch.length<250)break;
