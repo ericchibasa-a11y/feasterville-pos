@@ -4,7 +4,7 @@ const ROOT='https://sflyjcgbxbcwspfuzone.supabase.co',KEY='sb_publishable_iASq-t
 const E=window.FeastervillePricing,$=id=>document.getElementById(id),ss=window.sessionStorage;
 const tokenKey='feastervilleCloudAccessToken',refreshKey='feastervilleCloudRefreshToken';
 const STORES={BIRCH_ACRES:'Birch Acres',NDAYENI:'Ndayeni',SIVANA:'Sivana'};
-const planKeys=['recipeOverrides','ingredientOverrides','forecastOverrides','packagingOverrides','priorPrices','partnerPrices'];
+const planKeys=['recipeOverrides','ingredientOverrides','forecastOverrides','packagingOverrides','priorPrices','partnerPrices','plannedProducts','plannedInputs'];
 const state={user:null,store:null,period:null,plan:null,version:null,dirty:false,snapshot:null,range:null,result:null,busy:false,ticket:0,detail:null,quote:[{name:'',packCost:null,packQty:null,qty:null,yield:100,type:'Food'}]};
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=x=>E.num(x)===null?'—':Number(x).toLocaleString('en-ZA',{style:'currency',currency:'ZAR',minimumFractionDigits:2,maximumFractionDigits:2});
@@ -155,7 +155,7 @@ function renderModel(){
  const b=E.budget(state.plan),match=state.snapshot&&state.range===state.plan.historyStart+'|'+state.plan.historyEnd;
  state.result=match?E.calculate(state.snapshot,state.plan):null;
  const r=state.result;const valid=r?.rows.filter(x=>x.recommended!==null).length??0;
- $('metrics').innerHTML=metric('Monthly operating budget',money(b?.total),STORES[state.store],true)+metric('Projected turnover',money(r?.turnover),'At current prices')+metric('Overhead recovery rate',pct(r?.rate),'Share of forecast turnover')+metric('Calculated products',r?valid+' / '+r.rows.length:'—','Recommendations available');
+ $('metrics').innerHTML=metric('Monthly operating budget',money(b?.total),STORES[state.store],true)+metric('Projected turnover',money(r?.turnover),'At live prices / draft benchmark for any entered draft forecast')+metric('Overhead recovery rate',pct(r?.rate),'Share of forecast turnover')+metric('Calculated products',r?valid+' / '+r.rows.length:'—','Recommendations available');
  $('budgetSummary').innerHTML=b?'<span>Gas <strong>'+money(b.gas)+'</strong></span><span>Oil <strong>'+money(b.oil)+'</strong></span><span>Supply transport <strong>'+money(b.transport)+'</strong></span><span>Budget <strong>'+money(b.total)+'</strong></span>':'<span class="warning">Check plan fields: '+esc(E.validate(state.plan).join('; '))+'</span>';
  if(r&&r.rate!==null)$('budgetSummary').innerHTML+='<span>Allocated <strong>'+money(r.allocated)+'</strong></span>';
  renderMenu();renderIngredients();renderQuoteResult();
@@ -163,7 +163,7 @@ function renderModel(){
 function targetMargin(row,proposed=false){return row.ch!=='Walk-in'&&state.plan.marginBasis==='retained'?(proposed?row.retainedMargin:row.currentRetained):(proposed?row.margin:row.currentMargin);}
 function filtered(){
  const text=$('search').value.trim().toLowerCase(),ch=$('channel').value,mode=$('review').value;
- return (state.result?.rows||[]).filter(p=>(ch==='ALL'||p.ch===ch)&&(!text||[p.code,p.name,p.category].some(x=>String(x||'').toLowerCase().includes(text)))&&(mode==='ALL'||mode==='risk'&&targetMargin(p)!==null&&targetMargin(p)<Number(state.plan.margin)/100||mode==='missing'&&p.recommended===null||mode==='increase'&&p.recommended!==null&&p.recommended>Number(p.current)||mode==='online'&&p.ch!=='Walk-in'));
+ return (state.result?.rows||[]).filter(p=>(ch==='ALL'||p.ch===ch)&&(!text||[p.code,p.name,p.category].some(x=>String(x||'').toLowerCase().includes(text)))&&(mode==='ALL'||mode==='draft'&&p.planningOnly||mode==='risk'&&targetMargin(p)!==null&&targetMargin(p)<Number(state.plan.margin)/100||mode==='missing'&&p.recommended===null||mode==='increase'&&p.recommended!==null&&p.recommended>Number(p.current)||mode==='online'&&p.ch!=='Walk-in'));
 }
 function marginClass(value){return E.num(value)===null?'':value<0?'bad':value<Number(state.plan.margin)/100?'warning':'good';}
 function renderMenu(){
@@ -171,9 +171,9 @@ function renderMenu(){
  const rows=filtered();
  $('menuRows').innerHTML=rows.length?rows.map(p=>{
   const m=targetMargin(p),n=targetMargin(p,true),risk=p.recommended===null?'bad':'warn';
-  return '<tr><td><span class="code">'+esc(p.code)+'</span>'+esc(p.name)+'</td><td>'+esc(p.ch)+'</td><td class="num">'+money(p.current)+'</td><td class="num">'+money(p.full)+'</td><td class="num"><strong>'+money(p.recommended)+'</strong>'+(p.partner!==null?'<div class="sub">Partner proposal: '+money(p.partner)+' · '+pct(p.ch==='Walk-in'||state.plan.marginBasis==='gross'?p.partnerMargin:p.partnerRetained)+'</div>':'')+'</td><td class="num '+marginClass(m)+'">'+pct(m)+'</td><td class="num '+marginClass(n)+'">'+pct(n)+'</td><td class="num">'+qty(p.forecast)+'</td><td><span class="pill '+risk+'">'+esc(p.review)+'</span></td><td><button type="button" class="subtle" data-product="'+esc(p.code)+'">Open</button></td></tr>';
+  return '<tr><td><span class="code">'+esc(p.code)+'</span>'+esc(p.name)+'</td><td>'+esc(p.ch)+'</td><td class="num">'+(p.planningOnly?'—<div class="sub">New draft</div>':money(p.current))+'</td><td class="num">'+money(p.full)+'</td><td class="num"><strong>'+money(p.recommended)+'</strong>'+(p.partner!==null?'<div class="sub">Partner proposal: '+money(p.partner)+' · '+pct(p.ch==='Walk-in'||state.plan.marginBasis==='gross'?p.partnerMargin:p.partnerRetained)+'</div>':'')+'</td><td class="num '+marginClass(m)+'">'+pct(m)+'</td><td class="num '+marginClass(n)+'">'+pct(n)+'</td><td class="num">'+qty(p.forecast)+'</td><td><span class="pill '+risk+'">'+esc(p.review)+'</span></td><td><button type="button" class="subtle" data-product="'+esc(p.code)+'">Open</button></td></tr>';
  }).join(''):'<tr><td colspan="10" class="empty">'+(state.result?'No matching products.':'Refresh live data to calculate prices.')+'</td></tr>';
- $('menuCount').textContent=rows.length+' of '+(state.result?.rows.length??0)+' active product lines';
+ $('menuCount').textContent=rows.length+' of '+(state.result?.rows.length??0)+' product lines (live and draft)';
 }
 for(const id of ['search','channel','review'])$(id).addEventListener(id==='search'?'input':'change',renderMenu);
 $('menuRows').addEventListener('click',e=>{const btn=e.target.closest('[data-product]');if(btn)openDetail(btn.dataset.product);});
@@ -214,7 +214,7 @@ function renderDetail(){
  const d=state.detail;if(!d||!state.snapshot)return;
  const plan=detailPlan(),r=E.calculate(state.snapshot,plan),p=r.rows.find(x=>x.code===d.code);if(!p)return;
  $('detailCosts').innerHTML=dl([['Ingredients / recipe',money(p.rc.cost)],['Waste allowance',money(p.waste)],['Transport',money(p.transport)],['Extra packaging',money(p.extra)],['Direct cost',money(p.direct)],['Allocated overhead',money(p.overhead)],['Full product cost',money(p.full)]]);
- $('detailPrices').innerHTML=dl([['Current price',money(p.current)],['Prior partner discussion price',money(p.prior)],['Final proposal (pending approval)',money(p.partner)],['Margin at proposal',pct(p.ch==='Walk-in'||state.plan.marginBasis==='gross'?p.partnerMargin:p.partnerRetained)],['Recommended price',money(p.recommended)],['Current gross margin',pct(p.currentMargin)],['Recommended gross margin',pct(p.margin)],['Recommended retained margin',pct(p.retainedMargin)],['Channel deduction',pct(p.fee)],['Profit at recommendation',money(p.profit)],['Forecast units',qty(p.forecast)]]);
+ $('detailPrices').innerHTML=dl([['Current price',p.planningOnly?'Not on POS':money(p.current)],['Cost allocation benchmark',money(p.benchmark)],['Prior partner discussion price',money(p.prior)],['Final proposal (pending approval)',money(p.partner)],['Margin at proposal',pct(p.ch==='Walk-in'||state.plan.marginBasis==='gross'?p.partnerMargin:p.partnerRetained)],['Recommended price',money(p.recommended)],['Current gross margin',pct(p.currentMargin)],['Recommended gross margin',pct(p.margin)],['Recommended retained margin',pct(p.retainedMargin)],['Channel deduction',pct(p.fee)],['Profit at recommendation',money(p.profit)],['Forecast units',qty(p.forecast)]]);
  const choices=[...r.ingredients.values()].sort((a,b)=>a.name.localeCompare(b.name));
  $('detailRows').innerHTML=d.rows.length?d.rows.map((rr,i)=>{
   const item=r.ingredients.get(rr.code),line=E.nonneg(rr.qty)&&E.nonneg(item?.cost)?Number(rr.qty)*Number(item.cost):null;
@@ -229,7 +229,7 @@ $('detailRows').addEventListener('change',e=>{
 });
 $('detailRows').addEventListener('click',e=>{const btn=e.target.closest('[data-remove]');if(btn){state.detail.rows.splice(Number(btn.dataset.remove),1);state.detail.recipeChanged=true;state.detail.reset=false;renderDetail();}});
 $('addRecipe').onclick=()=>{state.detail.rows.push({code:'',qty:null,type:'Food'});state.detail.recipeChanged=true;state.detail.reset=false;renderDetail();};
-$('resetRecipe').onclick=()=>{const p=state.snapshot.products.find(x=>x.code===state.detail.code);state.detail.rows=E.standardRecipe(p,state.plan).map(r=>({code:r.code,qty:r.qty,type:r.type}));state.detail.reset=true;state.detail.recipeChanged=false;renderDetail();};
+$('resetRecipe').onclick=()=>{const p=state.result?.rows.find(x=>x.code===state.detail.code);if(!p)return;state.detail.rows=E.standardRecipe(p,state.plan).map(r=>({code:r.code,qty:r.qty,type:r.type}));state.detail.reset=true;state.detail.recipeChanged=false;renderDetail();};
 for(const id of ['forecastOverride','packOverride'])$(id).onchange=renderDetail;
 $('applyDetail').onclick=()=>{
  if(!$('forecastOverride').checkValidity()||!$('packOverride').checkValidity()){alert('Forecast and packaging must be non-negative.');return;}
@@ -271,4 +271,5 @@ window.addEventListener('focus',()=>refreshLive(true));
 setInterval(()=>refreshLive(true),60000);
 const token=ss.getItem(tokenKey);if(token)verify();else locked('Sign in with your existing manager account.');
 })();
+
 
