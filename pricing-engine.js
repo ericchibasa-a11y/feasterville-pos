@@ -42,7 +42,8 @@ function budget(plan){
 }
 function ingredientCosts(inputs,plan){
  const map=new Map();
- for(const row of inputs||[]){
+ const virtual=Object.values(plan.plannedInputs||{}).filter(x=>x&&typeof x.code==='string'&&x.code.startsWith('PLAN-RIB-')&&!((inputs||[]).some(i=>i.code===x.code))).map(x=>({code:x.code,name:x.name,unit:x.unit,active:true,planningOnly:true}));
+ for(const row of [...(inputs||[]),...virtual]){
   const o=plan.ingredientOverrides?.[row.code]||{};
   let source,cost;
   const packValid=nonneg(o.packCost)&&positive(o.packQty);
@@ -59,7 +60,7 @@ function ingredientCosts(inputs,plan){
   const y=own(o,'yield')?num(o.yield):100;
   if(!positive(y)||y>100){cost=null;source='Invalid usable yield';}
   else if(cost!==null)cost=cost/(y/100);
-  let warning='';
+  let warning=row.planningOnly?'Management-only input; no stock receipt has been posted. '+(o.note||''):'';
   if(row.last_receipt_id&&String(row.last_receipt_id)!==String(row.receipt_id||''))warning='Latest receipt has missing cost or different unit; using latest valid same-unit cost/fallback.';
   if(row.code==='BRD-02')warning+=(warning?' ':'')+'Workbook assumes cost per roll; POS unit must be verified.';
   if(row.active===false)warning+=(warning?' ':'')+'POS input is inactive.';
@@ -81,7 +82,7 @@ function standardRecipe(p,plan){
  const cat=String(p.category||'').toUpperCase(),standard=cat.includes('KOTA'),wrap=cat.includes('WRAP'),burger=cat.includes('BURGER');
  const walk=channel(p)==='Walk-in',isPack=code=>/^(BOX-|CTN-|PKG-)/.test(code);
  if(!recipe.length)return [];
- let rows=recipe.map(r=>{const code=r.inputCode??r.code;let qty=num(r.qty),note='Live POS recipe';
+ let rows=recipe.map(r=>{const code=r.inputCode??r.code;let qty=num(r.qty),note=p.planningOnly?'Weight-based draft recipe':'Live POS recipe';
   if(standard&&code==='RAW-001'){qty=walk?num(plan.potato):Math.max(num(plan.potato),qty);note='Standard Kota potato portion';}
   if(standard&&['RAW-002','RAW-003','RAW-015'].includes(code)){qty=num(plan.polony);note='Standard polony/special portion';}
   if(burger&&code==='RAW-001'){qty=Math.max(.35,qty);note='Provisional burger chip portion';}
@@ -142,21 +143,23 @@ function calculation({recipeCost:rc,food,extra,overhead,plan,ch}){
 }
 function calculate(snapshot,plan){
  const errors=validate(plan),bud=budget(plan),ingredients=ingredientCosts(snapshot.inputs,plan);
- const products=(snapshot.products||[]).map(p=>{
-  const ch=channel(p),actual=num(snapshot.sales?.[p.code]??0),current=num(p.price);
+ const live=snapshot.products||[];
+ const drafts=Object.values(plan.plannedProducts||{}).filter(p=>p&&typeof p.code==='string'&&p.code.startsWith('PLAN-RIB-')&&!live.some(x=>x.code===p.code)).map(p=>({...p,planningOnly:true}));
+ const products=[...live,...drafts].map(p=>{
+  const ch=channel(p),actual=p.planningOnly?0:num(snapshot.sales?.[p.code]??0),current=p.planningOnly?null:num(p.price),benchmark=num(p.price);
   const q=own(plan.forecastOverrides,p.code)?num(plan.forecastOverrides[p.code]):actual*Number(plan.days)/observedDays(plan)*(1+Number(plan.growth)/100);
   const forecast=nonneg(q)?q:null;
-  return {...p,ch,current,actual,forecast,turnover:forecast!==null&&nonneg(current)?forecast*current:null};
+  return {...p,ch,current,actual,forecast,benchmark,turnover:forecast!==null&&nonneg(benchmark)?forecast*benchmark:null};
  });
  const turnover=products.reduce((n,p)=>n+(p.turnover??0),0);
  const rate=bud&&turnover>0&&!products.some(p=>p.turnover===null)?bud.total/turnover:null;
  const rows=products.map(p=>{
   const rc=recipeCost(p,plan,ingredients),extra=own(plan.packagingOverrides,p.code)?num(plan.packagingOverrides[p.code]):p.ch==='Walk-in'||/ADD ON/i.test(p.category||'')?0:num(plan.extraPackaging);
-  const overhead=rate!==null&&nonneg(p.current)?p.current*rate:null;
+  const overhead=rate!==null&&nonneg(p.benchmark)?p.benchmark*rate:null;
   const price=calculation({recipeCost:rc.cost,food:rc.food,extra,overhead,plan,ch:p.ch});
   const currentMargin=positive(p.current)&&nonneg(price.full)?(p.current*(1-price.fee)-price.full)/p.current:null;
   const currentRetained= currentMargin!==null?currentMargin/(1-price.fee):null;
-  const review=rc.issues.length?'Check inputs':price.recommended===null?'Check budget / inputs':p.ch!=='Walk-in'?'Review online recipe':'Estimate — verify';
+  const review=rc.issues.length?'Check inputs':price.recommended===null?'Check budget / inputs':p.planningOnly?'Draft only — not on POS':(plan.supersededCodes||[]).includes(p.code)?'Legacy menu — replacement draft':p.ch!=='Walk-in'?'Review online recipe':'Estimate — verify';
   const partner=num(plan.partnerPrices?.[p.code]),partnerMargin=positive(partner)&&nonneg(price.full)?(partner*(1-price.fee)-price.full)/partner:null;
   return {...p,...price,rc,extra,overhead,currentMargin,currentRetained,review,partner,partnerMargin,partnerRetained:partnerMargin!==null?partnerMargin/(1-price.fee):null,prior:plan.priorPrices?.[p.code]??null,allocated:overhead!==null&&p.forecast!==null?overhead*p.forecast:null};
  });
@@ -174,4 +177,5 @@ function quote(rows,plan,rate,ch,benchmark,pack){
 }
 return {validate,budget,observedDays,ingredientCosts,standardRecipe,recipeFor,recipeCost,calculation,calculate,quote,channel,num,nonneg,positive};
 });
+
 
