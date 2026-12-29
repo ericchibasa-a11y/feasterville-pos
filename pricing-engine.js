@@ -45,7 +45,13 @@ function ingredientCosts(inputs,plan){
  for(const row of inputs||[]){
   const o=plan.ingredientOverrides?.[row.code]||{};
   let source,cost;
-  if(positive(row.receipt_cost)){cost=num(row.receipt_cost);source='Stock receipt '+(row.receipt_date||'');}
+  const packValid=nonneg(o.packCost)&&positive(o.packQty);
+  if(o.basis==='unverified'){cost=null;source='Unverified purchase/portion cost';}
+  else if(o.basis==='weighted'&&positive(row.weighted_cost)){cost=num(row.weighted_cost);source='Weighted 60-day group receipts ('+row.weighted_qty+' '+row.unit+')';}
+  else if(o.basis==='weighted'){cost=packValid?num(o.packCost)/num(o.packQty):null;source='Weighted average unavailable — planning fallback';}
+  else if(o.basis==='planning'){cost=packValid?num(o.packCost)/num(o.packQty):null;source='Manager planning rate';}
+  else if(o.basis==='benchmark'&&packValid&&!(positive(row.receipt_cost)&&row.receipt_date>o.asOf)){cost=num(o.packCost)/num(o.packQty);source='Management benchmark as of '+(o.asOf||'');}
+  else if(positive(row.receipt_cost)){cost=num(row.receipt_cost);source='Stock receipt '+(row.receipt_date||'');}
   else if(nonneg(o.packCost)&&positive(o.packQty)){cost=num(o.packCost)/num(o.packQty);source='Manager fallback estimate';}
   else if(positive(row.preferred)){cost=num(row.preferred);source='POS preferred cost — verify';}
   else if(row.code==='MARG-001'&&nonneg(plan.margarineFallback)){cost=num(plan.margarineFallback);source='Provisional margarine estimate';}
@@ -64,18 +70,42 @@ function ingredientCosts(inputs,plan){
  const synthetic=(code,name,unit,cost,source,warning)=>{const o=plan.ingredientOverrides?.[code]||{};let y=own(o,'yield')?num(o.yield):100;if(!positive(y)||y>100)cost=null;else if(cost!==null)cost=cost/(y/100);map.set(code,{code,name,unit,cost,source,warning,yield:y,active:true});};
  synthetic('STD-LETTUCE','Lettuce (weight basis)','KG',lt&&nonneg(le?.cost??plan.lettuceHeadFallback)?Number(le?.cost??plan.lettuceHeadFallback)/lt:null,le?.cost!==null&&le?.cost!==undefined?le.source+' / head weight':'Provisional head cost','Assumed head weight; weigh actual. '+(le?.warning||''));
  synthetic('STD-SAUCE','Sauces (combined)','L',sauce?.cost??num(plan.sauceFallback),sauce?.cost!==null&&sauce?.cost!==undefined?sauce.source:'Provisional sauce rate','Tomato sauce is a proxy for sauce mix. '+(sauce?.warning||''));
+ const atchar=map.get('RAW-019'),lettuce=map.get('STD-LETTUCE');
+ const a=nonneg(atchar?.cost)?atchar.cost*num(plan.atchar):null,l=nonneg(lettuce?.cost)?lettuce.cost*num(plan.lettuce):null;
+ synthetic('STD-TOPPING','Lettuce or atchar (higher cost)','EA',a!==null&&l!==null?Math.max(a,l):null,'Planning choice','Weigh actual portion and usable lettuce head.');
+ for(const [code,name,cost] of [['STD-BURGER-PRODUCE','Burger produce / condiments',.75],['STD-WRAP-PRODUCE','Chicken wrap produce / condiments',1.2],['STD-DELI-PRODUCE','Deli wrap condiments',.4],['STD-CHIPS-SEASONING','Chips seasoning / sauce',.2]])synthetic(code,name,'EA',cost,'Provisional planning allowance','Measure actual portion.');
  return map;
 }
 function standardRecipe(p,plan){
  const recipe=Array.isArray(p.recipe)?p.recipe:[];
- const standard=channel(p)==='Walk-in'&&kotaCats.has(p.category);
- const rows=recipe.map(r=>{const code=r.inputCode??r.code;let qty=num(r.qty),note='Live POS recipe';if(standard&&code==='RAW-001'){qty=num(plan.potato);note='Standard Kota potato portion';}if(standard&&['RAW-002','RAW-003','RAW-015'].includes(code)){qty=num(plan.polony);note='Standard polony/special portion';}return {code,qty,type:typeOf(p,code),note};});
+ const cat=String(p.category||'').toUpperCase(),standard=cat.includes('KOTA'),wrap=cat.includes('WRAP'),burger=cat.includes('BURGER');
+ const walk=channel(p)==='Walk-in',isPack=code=>/^(BOX-|CTN-|PKG-)/.test(code);
+ if(!recipe.length)return [];
+ let rows=recipe.map(r=>{const code=r.inputCode??r.code;let qty=num(r.qty),note='Live POS recipe';
+  if(standard&&code==='RAW-001'){qty=walk?num(plan.potato):Math.max(num(plan.potato),qty);note='Standard Kota potato portion';}
+  if(standard&&['RAW-002','RAW-003','RAW-015'].includes(code)){qty=num(plan.polony);note='Standard polony/special portion';}
+  if(burger&&code==='RAW-001'){qty=Math.max(.35,qty);note='Provisional burger chip portion';}
+  return {code,qty,type:typeOf(p,code),note};});
+ const add=(code,qty,type,note)=>rows.push({code,qty,type,note});
  if(standard){
-  for(const [code,key] of [['RAW-019','atchar'],['STD-LETTUCE','lettuce'],['MARG-001','margarine'],['STD-SAUCE','sauce']]){
-   if(!rows.some(r=>r.code===code||(code==='STD-LETTUCE'&&r.code==='RAW-017')))rows.push({code,qty:num(plan[key]),type:'Food',note:'Standard allowance'});
-  }
-  if(!rows.some(r=>r.code==='PKG-KOTA-01'||/^(BOX-|CTN-)/.test(r.code)))rows.push({code:'PKG-KOTA-01',qty:1,type:'Packaging',note:'Kota plastic allowance'});
+  rows=rows.filter(r=>!isPack(r.code)&&!['RAW-019','RAW-017','STD-LETTUCE','STD-SAUCE','SAU-TOM5'].includes(r.code));
+  if(!rows.some(r=>r.code==='MARG-001'))add('MARG-001',num(plan.margarine),'Food','Standard margarine');
+  add('STD-TOPPING',1,'Food','Lettuce OR atchar: higher-cost option');
+  add('STD-SAUCE',num(plan.sauce),'Food','Standard sauce allowance');
+  add(wrap?'CTN-01':'PKG-KOTA-01',1,'Packaging',wrap?'S40 wrap container':'SO8 Kota plastic');
  }
+ if(burger||(!standard&&wrap)){
+  rows=rows.filter(r=>!['PKG-KOTA-01','CTN-01'].includes(r.code));
+  add('CTN-01',1,'Packaging','S40 container; preserve separate chips box if specified');
+  add(burger?'STD-BURGER-PRODUCE':cat.includes('DELI')?'STD-DELI-PRODUCE':'STD-WRAP-PRODUCE',1,'Food','Provisional produce / condiment allowance');
+ }
+ if(['CHIPS','RUSSIAN & CHIPS','VIENNA & CHIPS'].includes(cat))add('STD-CHIPS-SEASONING',1,'Food','Provisional seasoning allowance');
+ // CK5 is a proposed chicken-Russian recipe. The standard Russian rate is only a proxy.
+ if(walk&&p.code==='CK5'){
+  rows=rows.filter(r=>!['RAW-009','RAW-007'].includes(r.code));
+  add('RAW-007',1,'Food','Chicken Russian proxy — verify dedicated stock item');
+ }
+ 
  return rows;
 }
 function recipeFor(p,plan){return own(plan.recipeOverrides,p.code)?(Array.isArray(plan.recipeOverrides[p.code])?plan.recipeOverrides[p.code].map(x=>({...x,note:'Management planning override'})):[]):standardRecipe(p,plan);}
@@ -127,7 +157,8 @@ function calculate(snapshot,plan){
   const currentMargin=positive(p.current)&&nonneg(price.full)?(p.current*(1-price.fee)-price.full)/p.current:null;
   const currentRetained= currentMargin!==null?currentMargin/(1-price.fee):null;
   const review=rc.issues.length?'Check inputs':price.recommended===null?'Check budget / inputs':p.ch!=='Walk-in'?'Review online recipe':'Estimate — verify';
-  return {...p,...price,rc,extra,overhead,currentMargin,currentRetained,review,prior:plan.priorPrices?.[p.code]??null,allocated:overhead!==null&&p.forecast!==null?overhead*p.forecast:null};
+  const partner=num(plan.partnerPrices?.[p.code]),partnerMargin=positive(partner)&&nonneg(price.full)?(partner*(1-price.fee)-price.full)/partner:null;
+  return {...p,...price,rc,extra,overhead,currentMargin,currentRetained,review,partner,partnerMargin,partnerRetained:partnerMargin!==null?partnerMargin/(1-price.fee):null,prior:plan.priorPrices?.[p.code]??null,allocated:overhead!==null&&p.forecast!==null?overhead*p.forecast:null};
  });
  const allocated=rows.reduce((n,p)=>n+(p.allocated??0),0);
  return {rows,budget:bud,turnover,rate,allocated,ingredients,errors};
@@ -143,3 +174,4 @@ function quote(rows,plan,rate,ch,benchmark,pack){
 }
 return {validate,budget,observedDays,ingredientCosts,standardRecipe,recipeFor,recipeCost,calculation,calculate,quote,channel,num,nonneg,positive};
 });
+
