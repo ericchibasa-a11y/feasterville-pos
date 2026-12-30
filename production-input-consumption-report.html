@@ -15,7 +15,7 @@
 <a href="index.html">POS HOME</a>
 <a href="production-input-admin.html">PRODUCTION INPUT ADMIN</a>
 <button class="primary" onclick="loadReport()">REFRESH REPORT</button>
-<button onclick="window.print()">SAVE / PRINT PDF</button>
+<button onclick="printReport()">SAVE / PRINT PDF</button>
 </div></div>
 <div class="wrap">
 <div class="card">
@@ -37,8 +37,8 @@
 <h2>Report Filters</h2>
 <div class="grid">
 <label>Store<select id="store" onchange="loadReport()"><option value="NDAYENI">Ndayeni</option><option value="SIVANA">Sivana</option><option value="BIRCH_ACRES">Birch Acres</option><option value="ALL">All Stores</option></select></label>
-<label>From Date<input id="from" type="date"></label>
-<label>To Date<input id="to" type="date"></label>
+<label>From Date<input id="from" type="date" onchange="invalidateReport()"></label>
+<label>To Date<input id="to" type="date" onchange="invalidateReport()"></label>
 <label>Movement Type<select id="movementType" onchange="renderAll()"><option value="ALL">Received &amp; Usage</option><option value="RECEIVED">Received Only</option><option value="USED">Usage Only</option><option value="BOTH">Received + Usage Same Day</option></select></label>
 <label>Search Input<input id="search" placeholder="Code or input name" oninput="renderAll()"></label>
 </div>
@@ -46,7 +46,7 @@
 <button class="primary" onclick="loadReport()">RUN REPORT</button>
 <button class="secondary" onclick="exportSummaryCsv()">EXPORT SUMMARY CSV</button>
 <button class="secondary" onclick="exportDetailCsv()">EXPORT MOVEMENT CSV</button>
-<button class="secondary" onclick="window.print()">SAVE / PRINT PDF</button>
+<button class="secondary" onclick="printReport()">SAVE / PRINT PDF</button>
 <label class="checkbox"><input id="onlyMovements" type="checkbox" checked onchange="renderAll()">Show only rows with Received or Usage</label>
 </div>
 <div id="status" class="msg"></div>
@@ -79,14 +79,76 @@
 <script>
 const ROOT='https://sflyjcgbxbcwspfuzone.supabase.co';
 const KEY='sb_publishable_iASq-tni6KYrFK0R2S35zA_mpwt4MqM';
-let verifiedUser=null, masters=[], counts=[], summaryRows=[], reportSequence=0;
+let verifiedUser=null, masters=[], counts=[], summaryRows=[], reportSequence=0, loadedReport=null;
 function tok(){return sessionStorage.getItem('feastervilleCloudAccessToken')||localStorage.getItem('feastervilleCloudAccessToken')||''}
 function esc(s){return String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
 function n(v){const x=Number(v);return Number.isFinite(x)?x:0}
 function fmt(v){const x=n(v);return Math.abs(x)<0.0000001?'0':x.toLocaleString(undefined,{minimumFractionDigits:0,maximumFractionDigits:3})}
 function today(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function firstMonthDay(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-01'}
-async function request(path,options={}){const headers=Object.assign({'apikey':KEY,'Content-Type':'application/json'},options.headers||{});const t=tok();if(t)headers.Authorization='Bearer '+t;const r=await fetch(ROOT+path,Object.assign({},options,{headers}));const text=await r.text();let body=null;try{body=text?JSON.parse(text):null}catch(_){body=text}if(!r.ok){const msg=(body&&typeof body==='object'&&(body.message||body.msg||body.error_description||body.error))||text||('HTTP '+r.status);throw new Error(msg)}return body}
+async function request(path,options={},includeRange=false){const headers=Object.assign({'apikey':KEY,'Content-Type':'application/json'},options.headers||{});const t=tok();if(t)headers.Authorization='Bearer '+t;const r=await fetch(ROOT+path,Object.assign({},options,{headers}));const text=await r.text();let body=null;try{body=text?JSON.parse(text):null}catch(_){body=text}if(!r.ok){const msg=(body&&typeof body==='object'&&(body.message||body.msg||body.error_description||body.error))||text||('HTTP '+r.status);throw new Error(msg)}return includeRange?{data:body,range:r.headers.get('Content-Range')}:body}
+
+// Only return data after verifying the exact total and each page's range.
+// Advance by actual page length, even if the API cap is below PAGE_SIZE.
+async function fetchAllPages(path) {
+  const PAGE_SIZE=500, rows=[], ids=new Set();
+  let total=null;
+  for (;;) {
+    const offset=rows.length;
+    const {data,range}=await request(
+      path+'&limit='+PAGE_SIZE+'&offset='+offset,
+      {headers:{Prefer:'count=exact'}},true
+    );
+    if(!Array.isArray(data))throw new Error('Invalid report response.');
+    if(typeof range!=='string')throw new Error('Exact row count header unavailable.');
+    const match=range.match(/^(\d+)-(\d+)\/(\d+)$/);
+    if(!match && !/^(\*|0--1)\/0$/.test(range))
+      throw new Error('Invalid or unknown report row count: '+range);
+    const pageTotal=match?Number(match[3]):0;
+    if(!Number.isSafeInteger(pageTotal)||pageTotal<0)
+      throw new Error('Invalid exact report row count.');
+    if(total===null)total=pageTotal;
+    if(pageTotal!==total)throw new Error('Report records changed during retrieval; run again.');
+    if(total===0) {
+      if(offset!==0||data.length!==0)throw new Error('Unexpected non-empty report.');
+      return rows;
+    }
+    if(!match||!data.length||Number(match[1])!==offset||
+       Number(match[2])!==offset+data.length-1||
+       data.length>PAGE_SIZE||offset+data.length>total)
+      throw new Error('Incomplete or inconsistent report page; run again.');
+    for(const row of data) {
+      if(row.id===null||row.id===undefined||ids.has(String(row.id)))
+        throw new Error('Missing or duplicate record ID; run report again.');
+      ids.add(String(row.id));
+      rows.push(row);
+    }
+    if(rows.length===total)return rows;
+  }
+}
+function invalidateReport() {
+  ++reportSequence;
+  loadedReport=null;
+  masters=[];counts=[];summaryRows=[];
+  document.getElementById('summaryCard').style.display='none';
+  document.getElementById('dailyCard').style.display='none';
+  const status=document.getElementById('status');
+  status.className='msg';
+  status.textContent='Report filters changed. Run the report before exporting.';
+}
+function canExportReport() {
+  const store=document.getElementById('store').value||'NDAYENI';
+  const from=document.getElementById('from').value;
+  const to=document.getElementById('to').value;
+  if(!allowed()||!loadedReport||store!==loadedReport.store||
+      from!==loadedReport.from||to!==loadedReport.to) {
+    alert('Run a complete report for the selected store and dates before exporting.');
+    return false;
+  }
+  return true;
+}
+function printReport(){if(canExportReport())window.print()}
+
 function role(){return String(verifiedUser?.role||'').toLowerCase()}
 function allowed(){return ['manager','inventory_control'].includes(role())}
 async function profile(authUser){const data=await request('/rest/v1/pos_profiles?user_id=eq.'+encodeURIComponent(authUser.id)+'&select=user_id,display_name,role,store_code,active');const p=Array.isArray(data)&&data[0];if(!p||p.active===false||!['manager','inventory_control'].includes(String(p.role||'').toLowerCase()))throw new Error('Manager or Inventory Controller access required.');return p}
@@ -108,11 +170,11 @@ function renderSummary(){const list=summaryRows.filter(matchesSummary);document.
 function filteredDetail(){const mm=masterMap();return counts.filter(r=>matchesDetail(r,mm.get(r.store_code+'|'+r.input_code)||{})).sort((a,b)=>String(b.count_date).localeCompare(String(a.count_date))||a.store_code.localeCompare(b.store_code)||a.input_code.localeCompare(b.input_code))}
 function renderDaily(){const mm=masterMap(),list=filteredDetail();document.getElementById('dailyBody').innerHTML=list.map(r=>{const m=mm.get(r.store_code+'|'+r.input_code)||{},net=n(r.received_qty)-n(r.used_qty);return `<tr><td>${esc(r.count_date)}</td><td>${esc(storeName(r.store_code))}</td><td>${kindPill(r)}</td><td>${esc(r.input_code)}</td><td>${esc(m.name||r.input_code)}</td><td>${esc(m.unit||'')}</td><td>${fmt(r.opening_qty)}</td><td class="pos"><b>${fmt(r.received_qty)}</b></td><td><b>${fmt(r.used_qty)}</b></td><td class="${net<0?'neg':net>0?'pos':''}">${fmt(net)}</td><td>${fmt(expected(r))}</td><td>${fmt(r.physical_count)}</td><td class="${n(r.variance_qty)<0?'neg':n(r.variance_qty)>0?'pos':''}">${fmt(r.variance_qty)}</td><td>${esc(r.notes||'')}</td></tr>`}).join('')||'<tr><td colspan="14">No historical movement found.</td></tr>';document.getElementById('statLines').textContent=list.length;}
 function renderAll(){renderSummary();renderDaily()}
-async function loadReport(){const seq=++reportSequence;masters=[];counts=[];summaryRows=[];document.getElementById('summaryCard').style.display='none';document.getElementById('dailyCard').style.display='none';if(!(await verify())||seq!==reportSequence)return;const status=document.getElementById('status');try{const storeEl=document.getElementById('store');let store=storeEl.value||'NDAYENI';if(role()==='inventory_control')store=verifiedUser.store_code||'NDAYENI';const from=document.getElementById('from').value,to=document.getElementById('to').value;if(!from||!to)throw new Error('Select From Date and To Date.');if(from>to)throw new Error('From Date cannot be after To Date.');status.textContent='Loading historical Production Input movements...';status.className='msg';let sf=store==='ALL'?'':'&store_code=eq.'+encodeURIComponent(store);const masterUrl='/rest/v1/pos_store_production_inputs?select=store_code,code,name,unit,category,active'+sf+'&order=store_code.asc,name.asc';const countUrl='/rest/v1/pos_store_input_counts?select=store_code,input_code,count_date,opening_qty,received_qty,used_qty,physical_count,variance_qty,notes&count_date=gte.'+encodeURIComponent(from)+'&count_date=lte.'+encodeURIComponent(to)+sf+'&order=count_date.asc,input_code.asc';const result=await Promise.all([request(masterUrl),request(countUrl)]);if(seq!==reportSequence)return;masters=Array.isArray(result[0])?result[0]:[];counts=Array.isArray(result[1])?result[1]:[];if(store!=='ALL'&&(masters.some(r=>r.store_code!==store)||counts.some(r=>r.store_code!==store))){masters=[];counts=[];throw new Error('Returned data does not match the selected store.');}buildSummary();renderAll();document.getElementById('summaryCard').style.display='block';document.getElementById('dailyCard').style.display='block';document.getElementById('statPeriod').textContent=storeName(store)+' | '+from+' to '+to;status.textContent='Historical movement report loaded successfully for '+storeName(store)+' from live POS data.';status.className='msg ok'}catch(e){if(seq!==reportSequence)return;status.textContent='Could not load movement report: '+e.message;status.className='msg bad'}}
+async function loadReport(){const seq=++reportSequence;loadedReport=null;masters=[];counts=[];summaryRows=[];document.getElementById('summaryCard').style.display='none';document.getElementById('dailyCard').style.display='none';if(!(await verify())||seq!==reportSequence)return;const status=document.getElementById('status');try{const storeEl=document.getElementById('store');let store=storeEl.value||'NDAYENI';if(role()==='inventory_control')store=verifiedUser.store_code||'NDAYENI';const from=document.getElementById('from').value,to=document.getElementById('to').value;if(!from||!to)throw new Error('Select From Date and To Date.');if(from>to)throw new Error('From Date cannot be after To Date.');status.textContent='Loading historical Production Input movements...';status.className='msg';let sf=store==='ALL'?'':'&store_code=eq.'+encodeURIComponent(store);const masterUrl='/rest/v1/pos_store_production_inputs?select=id,store_code,code,name,unit,category,active'+sf+'&order=store_code.asc,name.asc,code.asc,id.asc';const countUrl='/rest/v1/pos_store_input_counts?select=id,store_code,input_code,count_date,opening_qty,received_qty,used_qty,physical_count,variance_qty,notes&count_date=gte.'+encodeURIComponent(from)+'&count_date=lte.'+encodeURIComponent(to)+sf+'&order=count_date.asc,input_code.asc,store_code.asc,id.asc';const result=await Promise.all([fetchAllPages(masterUrl),fetchAllPages(countUrl)]);if(seq!==reportSequence)return;masters=result[0];counts=result[1];if(store!=='ALL'&&(masters.some(r=>r.store_code!==store)||counts.some(r=>r.store_code!==store))){masters=[];counts=[];throw new Error('Returned data does not match the selected store.');}buildSummary();renderAll();document.getElementById('summaryCard').style.display='block';document.getElementById('dailyCard').style.display='block';document.getElementById('statPeriod').textContent=storeName(store)+' | '+from+' to '+to;loadedReport={store,from,to};status.textContent='Complete data retrieved for '+storeName(store)+': '+counts.length+' stock count records and '+masters.length+' input master records. Displayed movement lines reflect the selected filters.';status.className='msg ok'}catch(e){if(seq!==reportSequence)return;loadedReport=null;masters=[];counts=[];summaryRows=[];document.getElementById('summaryCard').style.display='none';document.getElementById('dailyCard').style.display='none';status.textContent='Could not load movement report: '+e.message;status.className='msg bad'}}
 function csvCell(v){const s=String(v??'');return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s}
 function downloadCsv(rows,name){const csv=rows.map(r=>r.map(csvCell).join(',')).join('\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url)}
-function exportSummaryCsv(){const list=summaryRows.filter(matchesSummary);if(!list.length){alert('No summary rows to export.');return}const rows=[['Store','Code','Production Input','Category','Unit','Opening','Total Received','Total Usage','Net Movement','Latest Expected','Physical Count','Variance','Status']];list.forEach(x=>rows.push([x.store,x.code,x.name,x.category,x.unit,x.opening,x.received,x.used,x.net,x.latest,x.physical,x.variance,x.active?'ACTIVE':'INACTIVE']));downloadCsv(rows,'production-input-movement-summary-'+document.getElementById('from').value+'-to-'+document.getElementById('to').value+'.csv')}
-function exportDetailCsv(){const mm=masterMap(),list=filteredDetail();if(!list.length){alert('No movement rows to export.');return}const rows=[['Date','Store','Movement','Code','Production Input','Unit','Opening','Received','Usage','Net Movement','Expected Closing','Physical Count','Variance','Notes']];list.forEach(r=>{const m=mm.get(r.store_code+'|'+r.input_code)||{};rows.push([r.count_date,r.store_code,movementLabel(r),r.input_code,m.name||r.input_code,m.unit||'',n(r.opening_qty),n(r.received_qty),n(r.used_qty),n(r.received_qty)-n(r.used_qty),expected(r),n(r.physical_count),n(r.variance_qty),r.notes||''])});downloadCsv(rows,'production-input-movement-detail-'+document.getElementById('from').value+'-to-'+document.getElementById('to').value+'.csv')}
+function exportSummaryCsv(){if(!canExportReport())return;const list=summaryRows.filter(matchesSummary);if(!list.length){alert('No summary rows to export.');return}const rows=[['Store','Code','Production Input','Category','Unit','Opening','Total Received','Total Usage','Net Movement','Latest Expected','Physical Count','Variance','Status']];list.forEach(x=>rows.push([x.store,x.code,x.name,x.category,x.unit,x.opening,x.received,x.used,x.net,x.latest,x.physical,x.variance,x.active?'ACTIVE':'INACTIVE']));downloadCsv(rows,'production-input-movement-summary-'+document.getElementById('from').value+'-to-'+document.getElementById('to').value+'.csv')}
+function exportDetailCsv(){if(!canExportReport())return;const mm=masterMap(),list=filteredDetail();if(!list.length){alert('No movement rows to export.');return}const rows=[['Date','Store','Movement','Code','Production Input','Unit','Opening','Received','Usage','Net Movement','Expected Closing','Physical Count','Variance','Notes']];list.forEach(r=>{const m=mm.get(r.store_code+'|'+r.input_code)||{};rows.push([r.count_date,r.store_code,movementLabel(r),r.input_code,m.name||r.input_code,m.unit||'',n(r.opening_qty),n(r.received_qty),n(r.used_qty),n(r.received_qty)-n(r.used_qty),expected(r),n(r.physical_count),n(r.variance_qty),r.notes||''])});downloadCsv(rows,'production-input-movement-detail-'+document.getElementById('from').value+'-to-'+document.getElementById('to').value+'.csv')}
 (function init(){document.getElementById('from').value=firstMonthDay();document.getElementById('to').value=today();const storeEl=document.getElementById('store');storeEl.value=localStorage.getItem('feastervilleStoreCode')||'NDAYENI';if(!storeEl.value)storeEl.value='NDAYENI';verify().then(ok=>{if(ok)loadReport()})})();
 </script>
 <!-- BUILD: PRODUCTION_INPUT_MOVEMENT_HISTORY_V2_20260921 -->
